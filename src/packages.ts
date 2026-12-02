@@ -54,27 +54,58 @@ export function packagesOf(hass: HomeAssistant, entity: string | string[]): Ship
 
 let lastDropped = 0;
 
-/** A sensor the card was given: its name, whether it answers, and when it last read its packages, if it tells. */
+/**
+ * A sensor the card was given: its name, a short one for tight spots, whether it answers, and when it last read its
+ * packages, if it tells.
+ */
 export interface Sensor {
     name: string;
+    short: string;
     available: boolean;
     checked?: string;
 }
 
-/** Every sensor the card was given, in its order. One Home Assistant doesn't have, or that is unavailable, doesn't answer. */
+/**
+ * Every sensor the card was given, in its order. One Home Assistant doesn't have, or that is unavailable, doesn't answer.
+ * The short name is the carrier its device names as manufacturer, as the full name usually adds the account. It is the
+ * full name when the user has renamed the device, or when another of the card's sensors has the same carrier.
+ */
 export function sensorsOf(hass: HomeAssistant, entity: string | string[]): Sensor[] {
-    return entities(entity).map((id) => {
+    const sensors = entities(entity).map((id) => {
         const state = hass.states[id];
         // The name Home Assistant composes from the device's and the entity's own, where its frontend has that.
         const name =
             (state && hass.formatEntityName?.(state, [{ type: "device" }, { type: "entity" }])) || state?.attributes?.friendly_name;
         const checked = state?.attributes?.last_checked;
+        const deviceId = hass.entities?.[id]?.device_id;
+        const device = deviceId ? hass.devices?.[deviceId] : undefined;
+        const carrier = device && !device.name_by_user ? device.manufacturer : undefined;
+        const full = typeof name === "string" && name !== "" ? name : id;
         return {
-            name: typeof name === "string" && name !== "" ? name : id,
+            name: full,
+            short: carrier || full,
             available: !!state && state.state !== "unavailable",
             checked: typeof checked === "string" && !Number.isNaN(Date.parse(checked)) ? checked : undefined,
         };
     });
+    return sensors.map((sensor) =>
+        sensors.some((other) => other !== sensor && other.short === sensor.short) ? { ...sensor, short: sensor.name } : sensor,
+    );
+}
+
+/** How long since a time, as short as it can be said ("8 min"), or undefined for under a minute. */
+export function since(iso: string, language: string, now: number = Date.now()): string | undefined {
+    const minutes = Math.floor((now - Date.parse(iso)) / 60_000);
+    if (!(minutes >= 1)) {
+        return undefined;
+    }
+    const format = (value: number, unit: string) =>
+        new Intl.NumberFormat(language, { style: "unit", unit, unitDisplay: "short" }).format(value);
+    if (minutes < 60) {
+        return format(minutes, "minute");
+    }
+    const hours = Math.floor(minutes / 60);
+    return hours < 48 ? format(hours, "hour") : format(Math.floor(hours / 24), "day");
 }
 
 /**

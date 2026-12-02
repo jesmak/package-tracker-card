@@ -18,6 +18,8 @@ export interface HomeAssistant {
     locale?: { language?: string };
     /** Missing in older versions of Home Assistant. */
     formatEntityName?(state: HassEntity, parts: NamePart[]): string;
+    entities?: Record<string, { device_id?: string | null } | undefined>;
+    devices?: Record<string, { manufacturer?: string | null; name_by_user?: string | null } | undefined>;
 }
 
 export interface LovelaceCardConfig {

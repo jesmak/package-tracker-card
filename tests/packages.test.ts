@@ -9,6 +9,7 @@ import {
     missingEntities,
     packagesOf,
     shipmentOf,
+    since,
     sortPackages,
     withDirection,
 } from "../src/packages";
@@ -220,5 +221,16 @@ describe("how long ago a sensor last checked", () => {
         ["days in English", before(72 * 3600), "en", "3 days ago"],
     ])("writes %s", (_name, iso, language, text) => {
         expect(ago(iso, language, NOW)).toBe(text);
+    });
+
+    it.each([
+        ["59 seconds as now", before(59), "fi", undefined],
+        ["minutes", before(8 * 60), "fi", "8 min"],
+        ["hours", before(3 * 3600), "fi", "3 t"],
+        ["days", before(72 * 3600), "fi", "3 pv"],
+        ["minutes in English", before(8 * 60), "en", "8 min"],
+        ["days in English", before(72 * 3600), "en", "3 days"],
+    ])("writes %s in short", (_name, iso, language, text) => {
+        expect(since(iso, language, NOW)).toBe(text);
     });
 });
