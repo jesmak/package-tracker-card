@@ -4007,8 +4007,10 @@ var PackageTrackerCard = class extends i4 {
                     color: var(--secondary-text-color);
                 }
 
+                /* As a block, the icon sits on a line of text and its glyph drops to the baseline. */
                 .chip ha-icon {
                     --mdc-icon-size: 14px;
+                    display: flex;
                     flex: none;
                 }
 
