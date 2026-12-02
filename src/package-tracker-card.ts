@@ -30,6 +30,7 @@ import {
     progressOf,
     type Sensor,
     sensorsOf,
+    since,
     sortPackages,
     trackingUrl,
     withDirection,
@@ -260,7 +261,7 @@ export class PackageTrackerCard extends LitElement {
             this.requestUpdate();
         }
         this.clock = setInterval(() => {
-            if (this.renderRoot.querySelector(".sensor")) {
+            if (this.renderRoot.querySelector(".sensor, .chip")) {
                 this.requestUpdate();
             }
         }, 60_000);
@@ -465,7 +466,7 @@ export class PackageTrackerCard extends LitElement {
                 <div class="list">
                     ${
                         packages.length === 0
-                            ? this.empty(sensors, held)
+                            ? this.empty(sensors)
                             : html`${sensors.filter((sensor) => !sensor.available).map((sensor) => this.sensor(sensor))}${repeat(
                                   packages,
                                   (item) => item.shipment_number,
@@ -516,31 +517,49 @@ export class PackageTrackerCard extends LitElement {
     }
 
     /**
-     * With nothing to list, the card says so and shows that each of its sensors still answers, so an empty card can be
-     * told apart from a broken one. With `show_sensors` off, only a sensor that doesn't answer is named. Held to a
-     * height, an icon fills some of the room, centred with the rest.
+     * With nothing to list, the card says so and shows each of its sensors as a chip that tells it still answers, so an
+     * empty card can be told apart from a broken one. With `show_sensors` off, only a sensor that doesn't answer gets
+     * one. Held to a height, the icon is bigger and centred with the rest in the room.
      */
-    private empty(sensors: Sensor[], held: boolean): TemplateResult {
+    private empty(sensors: Sensor[]): TemplateResult {
+        const shown = this.config?.show_sensors === false ? sensors.filter((sensor) => !sensor.available) : sensors;
         return html`<div class="empty">
-            ${held ? html`<ha-icon class="empty-icon" icon="mdi:package-variant-closed-check"></ha-icon>` : nothing}
+            <ha-icon class="empty-icon" icon="mdi:package-variant-closed-check"></ha-icon>
             <div class="no-packages">${this.text("common.no_packages")}</div>
-            ${(this.config?.show_sensors === false ? sensors.filter((sensor) => !sensor.available) : sensors).map((sensor) =>
-                this.sensor(sensor),
-            )}
+            ${shown.length ? html`<div class="chips">${shown.map((sensor) => this.chip(sensor))}</div>` : nothing}
         </div>`;
+    }
+
+    /** A sensor's short name and how long since it read its packages, with the full line as its tooltip. */
+    private chip(sensor: Sensor): TemplateResult {
+        const time = !sensor.available
+            ? this.text("common.unavailable")
+            : sensor.checked
+              ? (since(sensor.checked, this.language()) ?? this.text("common.just_now"))
+              : "";
+        return html`<span class="chip ${sensor.available ? "" : "down"}" title="${this.sensorLine(sensor)}">
+            <ha-icon icon="${sensor.available ? "mdi:check" : "mdi:alert-circle-outline"}"></ha-icon>
+            <span class="chip-name">${sensor.short}</span>
+            ${time ? html`<span class="chip-time">${time}</span>` : nothing}
+        </span>`;
     }
 
     /** A sensor's name, and when it last read its packages, or that it doesn't answer. */
     private sensor(sensor: Sensor): TemplateResult {
+        return html`<div class="sensor ${sensor.available ? "" : "down"}">
+            <ha-icon icon="${sensor.available ? "mdi:check-circle-outline" : "mdi:alert-circle-outline"}"></ha-icon>
+            <span>${this.sensorLine(sensor)}</span>
+        </div>`;
+    }
+
+    /** A sensor's full name, and when it last read its packages, or that it doesn't answer. */
+    private sensorLine(sensor: Sensor): string {
         const state = !sensor.available
             ? this.text("common.unavailable")
             : sensor.checked
               ? `${this.text("common.checked")} ${ago(sensor.checked, this.language()) ?? this.text("common.just_now")}`
               : "";
-        return html`<div class="sensor ${sensor.available ? "" : "down"}">
-            <ha-icon icon="${sensor.available ? "mdi:check-circle-outline" : "mdi:alert-circle-outline"}"></ha-icon>
-            <span>${state ? `${sensor.name} · ${state}` : sensor.name}</span>
-        </div>`;
+        return state ? `${sensor.name} · ${state}` : sensor.name;
     }
 
     /** The packages listed: the chosen ones in order, up to the most of each direction. */
@@ -950,9 +969,69 @@ export class PackageTrackerCard extends LitElement {
                 }
 
                 .empty-icon {
-                    --mdc-icon-size: 48px;
+                    --mdc-icon-size: 32px;
                     color: var(--secondary-text-color);
                     opacity: 0.5;
+                }
+
+                .held .empty-icon {
+                    --mdc-icon-size: 48px;
+                }
+
+                .empty .no-packages {
+                    color: var(--primary-text-color);
+                    font-weight: 500;
+                }
+
+                .chips {
+                    display: flex;
+                    flex-wrap: wrap;
+                    justify-content: center;
+                    gap: 6px;
+                    max-width: 100%;
+                    margin-top: 2px;
+                }
+
+                .chip {
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 4px;
+                    min-width: 0;
+                    max-width: 100%;
+                    padding: 3px 9px 3px 6px;
+                    border: 1px solid var(--divider-color);
+                    border-radius: 999px;
+                    background: color-mix(in srgb, var(--secondary-text-color) 8%, transparent);
+                    font-size: 12px;
+                    line-height: 16px;
+                    color: var(--secondary-text-color);
+                }
+
+                .chip ha-icon {
+                    --mdc-icon-size: 14px;
+                    flex: none;
+                }
+
+                .chip-name {
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                    white-space: nowrap;
+                }
+
+                .chip-time {
+                    flex: none;
+                    opacity: 0.75;
+                    white-space: nowrap;
+                }
+
+                .chip.down {
+                    border-color: color-mix(in srgb, var(--warning-color, #ffa600) 35%, transparent);
+                    background: color-mix(in srgb, var(--warning-color, #ffa600) 8%, transparent);
+                    color: var(--warning-color, #ffa600);
+                }
+
+                .chip.down .chip-time {
+                    opacity: 1;
                 }
 
                 .sensor {

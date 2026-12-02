@@ -112,10 +112,12 @@ give counts as incoming.
 A package you sent names its recipient where a received one names its sender. It never shows a pickup code or a QR
 code, whatever `pickup_code` says, since those are the recipient's.
 
-With nothing to list, the card says so and names each of its sensors, with when it last checked for packages, so an
-empty card can be told apart from one whose integration has stopped working. A sensor that is unavailable is marked
-**not available**, and is named above the packages of the others when they have some. With `show_sensors` off, an
-empty card names only a sensor that isn't available. Held to a height, an empty card also shows a package icon.
+With nothing to list, the card says so and shows each of its sensors as a chip, with how long ago it last checked for
+packages, so an empty card can be told apart from one whose integration has stopped working. A chip names the carrier
+its device gives as manufacturer, and the sensor's full name when the device has been renamed or another sensor has the
+same carrier. Hovering over a chip shows the full name and time. A sensor that is unavailable gets a chip marked **not
+available**, and is named above the packages of the others when they have some. With `show_sensors` off, an empty card
+shows only a sensor that isn't available.
 
 ### The destination line
 

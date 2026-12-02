@@ -549,12 +549,10 @@ describe("when there is nothing to track", () => {
                 ...(posti ? { [POSTI]: posti } : {}),
             };
             const root = shadow(await card({ locale: { language: "fi" }, states }));
-            const lines = [...root.querySelectorAll(".empty .sensor")];
-            expect(lines.map((line) => line.textContent?.trim())).toEqual([text, "Matkahuolto"]);
-            expect(lines[0].classList.contains("down")).toBe(down);
-            expect(lines[0].querySelector("ha-icon")?.getAttribute("icon")).toBe(
-                down ? "mdi:alert-circle-outline" : "mdi:check-circle-outline",
-            );
+            const chips = [...root.querySelectorAll(".empty .chip")];
+            expect(chips.map((chip) => chip.getAttribute("title"))).toEqual([text, "Matkahuolto"]);
+            expect(chips[0].classList.contains("down")).toBe(down);
+            expect(chips[0].querySelector("ha-icon")?.getAttribute("icon")).toBe(down ? "mdi:alert-circle-outline" : "mdi:check");
         } finally {
             vi.useRealTimers();
         }
@@ -564,14 +562,57 @@ describe("when there is nothing to track", () => {
         const states = { [POSTI]: sensor(POSTI, "unknown", { friendly_name: "Old name" }) };
         const formatEntityName = vi.fn(() => "Posti matti.meikalainen@example.com");
         const root = shadow(await card({ locale: { language: "fi" }, states, formatEntityName }, { entity: POSTI }));
-        expect(root.querySelector(".empty .sensor")?.textContent?.trim()).toBe("Posti matti.meikalainen@example.com");
+        expect(root.querySelector(".empty .chip")?.getAttribute("title")).toBe("Posti matti.meikalainen@example.com");
         expect(formatEntityName).toHaveBeenCalledWith(states[POSTI], [{ type: "device" }, { type: "entity" }]);
     });
 
     it("names a sensor by its friendly name when Home Assistant composes none", async () => {
         const states = { [POSTI]: sensor(POSTI, "unknown", { friendly_name: "Posti" }) };
         const root = shadow(await card({ locale: { language: "fi" }, states, formatEntityName: () => "" }, { entity: POSTI }));
-        expect(root.querySelector(".empty .sensor")?.textContent?.trim()).toBe("Posti");
+        expect(root.querySelector(".empty .chip")?.getAttribute("title")).toBe("Posti");
+    });
+
+    function chips(root: ShadowRoot): string[] {
+        return [...root.querySelectorAll(".chip")].map((chip) =>
+            [chip.querySelector(".chip-name")?.textContent, chip.querySelector(".chip-time")?.textContent].filter(Boolean).join(" "),
+        );
+    }
+
+    function registry(names: Record<string, { manufacturer?: string; name_by_user?: string }>): Partial<HomeAssistant> {
+        return {
+            entities: Object.fromEntries(Object.keys(names).map((id) => [id, { device_id: `device-${id}` }])),
+            devices: Object.fromEntries(Object.entries(names).map(([id, device]) => [`device-${id}`, device])),
+        };
+    }
+
+    it("shows each sensor by its carrier and how long since it read its packages", async () => {
+        vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
+        try {
+            const states = {
+                [POSTI]: sensor(POSTI, "unknown", { friendly_name: "Posti (matti@example.com)", last_checked: "2026-09-16T08:52:00Z" }),
+                [MATKAHUOLTO]: sensor(MATKAHUOLTO, "unavailable", { friendly_name: "Matkahuolto (matti@example.com)" }),
+            };
+            const extra = registry({ [POSTI]: { manufacturer: "Posti" }, [MATKAHUOLTO]: { manufacturer: "Matkahuolto" } });
+            const root = shadow(await card({ locale: { language: "fi" }, states, ...extra }));
+            expect(chips(root)).toEqual(["Posti 8 min", "Matkahuolto ei käytettävissä"]);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it.each<[string, { manufacturer: string; name_by_user?: string }, string[]]>([
+        ["when another sensor has the same carrier", { manufacturer: "Posti" }, ["Posti (matti@example.com)", "Posti (maija@example.com)"]],
+        ["when the device was renamed", { manufacturer: "Matkahuolto", name_by_user: "Mökin paketit" }, ["Posti", "Maija"]],
+    ])("shows a sensor's full name %s", async (_name, other, names) => {
+        const states = {
+            [POSTI]: sensor(POSTI, "unknown", { friendly_name: "Posti (matti@example.com)" }),
+            [MATKAHUOLTO]: sensor(MATKAHUOLTO, "unknown", {
+                friendly_name: other.name_by_user ? "Maija" : "Posti (maija@example.com)",
+            }),
+        };
+        const extra = registry({ [POSTI]: { manufacturer: "Posti" }, [MATKAHUOLTO]: other });
+        const root = shadow(await card({ locale: { language: "fi" }, states, ...extra }));
+        expect(chips(root)).toEqual(names);
     });
 
     it("keeps the time current between the sensors' updates, and stops once off the page", async () => {
@@ -579,7 +620,7 @@ describe("when there is nothing to track", () => {
         try {
             const states = { [POSTI]: sensor(POSTI, "unknown", { friendly_name: "Posti", last_checked: "2026-09-16T08:59:30Z" }) };
             const element = await card({ locale: { language: "fi" }, states }, { entity: POSTI });
-            const line = () => shadow(element).querySelector(".sensor")?.textContent?.trim();
+            const line = () => shadow(element).querySelector(".chip")?.getAttribute("title");
             expect(line()).toBe("Posti · tarkistettu juuri nyt");
             vi.advanceTimersByTime(60_000);
             await element.updateComplete;
@@ -608,7 +649,8 @@ describe("when there is nothing to track", () => {
                 [MATKAHUOLTO]: sensor(MATKAHUOLTO, "unknown", { friendly_name: "Matkahuolto", last_checked: "2026-09-16T08:59:30Z" }),
             };
             const root = shadow(await card({ locale: { language: "en" }, states }));
-            expect([...root.querySelectorAll(".sensor")].map((line) => line.textContent?.trim())).toEqual([
+            expect(chips(root)).toEqual(["Posti 5 min", "Matkahuolto just now"]);
+            expect([...root.querySelectorAll(".chip")].map((chip) => chip.getAttribute("title"))).toEqual([
                 "Posti · checked 5 min. ago",
                 "Matkahuolto · checked just now",
             ]);
@@ -621,9 +663,10 @@ describe("when there is nothing to track", () => {
         ["on automatic rows", {}, undefined, false],
         ["held by its own height", { height: 300 }, undefined, true],
         ["held by rows", { grid_options: { rows: 6 } }, "grid", true],
-    ])("shows its icon only when held: %s", async (_name, extra, layout, icon) => {
+    ])("shows its icon, the bigger one when held: %s", async (_name, extra, layout, held) => {
         const root = shadow(await card(hass({ [POSTI]: [], [MATKAHUOLTO]: [] }), extra as Partial<PackageTrackerCardConfig>, layout));
-        expect(root.querySelector(".empty-icon") !== null).toBe(icon);
+        expect(root.querySelector(".empty-icon")).not.toBeNull();
+        expect(root.querySelector("ha-card")?.classList.contains("held")).toBe(held);
     });
 });
 
@@ -645,7 +688,9 @@ describe("show_sensors", () => {
             attributes: { friendly_name: "Matkahuolto" },
         };
         const root = shadow(await card(state, show === undefined ? {} : { show_sensors: show }));
-        expect([...root.querySelectorAll(".sensor")].map((line) => line.textContent?.trim())).toEqual(lines);
+        // With nothing to list the sensors are chips, with their line as the tooltip, and above packages lines.
+        const named = [...root.querySelectorAll(".sensor, .chip")].map((el) => el.getAttribute("title") ?? el.textContent?.trim());
+        expect(named).toEqual(lines);
         expect(root.querySelectorAll(".item")).toHaveLength(listed ? 1 : 0);
     });
 });
