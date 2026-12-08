@@ -19,11 +19,13 @@ export const PICKUP_ROW_PX = 24;
  * Two or more packages to collect are listed under the headline on 24 px rows, and the headline's row is 24 px too, so
  * all of them stand as far apart. Following its content, the card grows by the rows they need. Held to rows, it lists
  * the packages that fit, and none when there is room for none. What the list leaves goes to rows of bars, 32 px each,
- * and the last less than 32 px is spread over the gaps above the headline, above the bars and between their rows.
+ * and the last less than 32 px is spread over the gaps above the headline, above the bars and between their rows. A
+ * height in pixels that ends between rows gives what it has past the last whole one too.
  */
 export function overviewSize(
     heldRows: number | undefined,
     pickups: number,
+    extraPx = 0,
 ): { rows: number; pickupRows: number; barRows: number; spread: number } {
     const listable = pickups > 1 ? pickups : 0;
     const saved = 32 - PICKUP_ROW_PX;
@@ -31,7 +33,7 @@ export function overviewSize(
         heldRows === undefined
             ? OVERVIEW_MIN_ROWS + Math.max(0, Math.ceil((PICKUP_ROW_PX * listable - saved) / 64))
             : Math.max(heldRows, OVERVIEW_MIN_ROWS);
-    const spare = 64 * (rows - OVERVIEW_MIN_ROWS);
+    const spare = 64 * (rows - OVERVIEW_MIN_ROWS) + (heldRows !== undefined && heldRows >= OVERVIEW_MIN_ROWS ? extraPx : 0);
     const pickupRows = Math.min(listable, Math.floor((spare + saved) / PICKUP_ROW_PX));
     const room = spare + (pickupRows ? saved : 0) - PICKUP_ROW_PX * pickupRows;
     const barRows = 2 + Math.floor(room / 32);
