@@ -7,7 +7,8 @@
  * Each fragment is made inside a function marked pure. esbuild keeps a bare css`` template in the bundle of a card that
  * never uses it, as it can't tell that the tag has no side effects.
  */
-import { css } from "lit";
+import { css, html, nothing } from "lit";
+import type { TemplateResult } from "lit";
 
 /**
  * The header row, always 32 px high, so the titles of cards side by side line up: `look-header` holds an optional
@@ -177,3 +178,185 @@ export const lookPills = /* @__PURE__ */ (() => css`
         }
     }
 `)();
+
+/**
+ * A card in one row of a sections view, 56 px whatever it says: `look-line` holds a `look-disc`, the `look-line-main`
+ * text, the `look-line-rest` from `lineRest()` at its right, and optionally a button with its text in a
+ * `look-line-label`. The main text has the first claim on the room. The rest is in words while they fit, then as icons
+ * with their counts, then left out, and the button drops its label when the main text would be cut, all as
+ * `measureLine()` decides after each render. Its result goes on the row as `look-fit-icons`, `look-fit-none` and
+ * `look-line-iconic`.
+ */
+export const lookLine = /* @__PURE__ */ (() => css`
+    .look-line {
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        gap: 10px;
+        box-sizing: border-box;
+        height: 56px;
+        padding: 12px;
+    }
+
+    .look-line-main {
+        flex: 0 1 auto;
+        min-width: 0;
+        font-size: 16px;
+        line-height: 24px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    /* Its basis is 0, so the main text has the first claim on the room. The words and the icons lie in one cell, the
+       hidden one keeping its width, so each can be measured whichever is shown. */
+    .look-line-rest {
+        flex: 1 1 0;
+        min-width: 0;
+        display: grid;
+        justify-items: end;
+        font-size: 13px;
+        line-height: 20px;
+        color: var(--secondary-text-color);
+    }
+
+    .look-rest-long,
+    .look-rest-short {
+        grid-area: 1 / 1;
+        max-width: 100%;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .look-rest-short {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        visibility: hidden;
+    }
+
+    .look-fit-icons .look-rest-long,
+    .look-fit-none .look-rest-long {
+        visibility: hidden;
+    }
+
+    .look-fit-icons .look-rest-short {
+        visibility: visible;
+    }
+
+    .look-rest-item {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        --mdc-icon-size: 16px;
+    }
+
+    .look-rest-item ha-icon {
+        display: flex;
+    }
+
+    /* A part that is only an icon, in the words before the rest. */
+    .look-rest-icon {
+        display: inline-flex;
+        vertical-align: -3px;
+        margin-inline-end: 6px;
+        --mdc-icon-size: 16px;
+    }
+
+    .look-rest-short .look-rest-icon {
+        margin-inline-end: 0;
+    }
+
+    .look-line-iconic .look-line-label {
+        display: none;
+    }
+`)();
+
+/** One thing a line says after its main text. */
+export interface LinePart {
+    /** In words. A part without words is its icon there, before the rest. */
+    long?: string;
+    /** Beside its icon, where the words don't fit. A part without an icon is left out there. */
+    short?: string | number;
+    icon?: string;
+    /** A class of the card's own, for its colour. */
+    tone?: string;
+    /** Left out of the icons, the first thing to go. */
+    minor?: boolean;
+    /** The tooltip, the words by default. */
+    title?: string;
+}
+
+/** How a line's rest is shown, and whether its button keeps its text. */
+export interface LineFit {
+    rest: "words" | "icons" | "none";
+    label: boolean;
+}
+
+/** The rest of a line in words and as icons, both laid out so `measureLine()` can measure each. */
+export function lineRest(parts: LinePart[], fit: LineFit): TemplateResult {
+    const icon = (part: LinePart) => {
+        const title = part.title ?? part.long ?? "";
+        return html`<ha-icon
+            class="look-rest-icon ${part.tone ?? ""}"
+            icon=${part.icon ?? ""}
+            title=${title}
+            aria-label=${title}
+        ></ha-icon>`;
+    };
+    const worded = parts.filter((part) => part.long);
+    return html`<span class="look-line-rest">
+        <span class="look-rest-long" aria-hidden=${fit.rest === "words" ? "false" : "true"}
+            >${parts.filter((part) => !part.long && part.icon).map(icon)}${worded.map(
+                (part, index) =>
+                    html`${index ? " · " : ""}<span class=${part.tone ?? ""} title=${part.title ?? nothing}>${part.long}</span>`,
+            )}</span
+        >
+        <span class="look-rest-short" aria-hidden=${fit.rest === "icons" ? "false" : "true"}>
+            ${parts
+                .filter((part) => part.icon && !part.minor)
+                .map((part) =>
+                    part.long || part.short !== undefined
+                        ? html`<span
+                              class="look-rest-item ${part.tone ?? ""}"
+                              title=${part.title ?? part.long ?? ""}
+                              aria-label=${part.title ?? part.long ?? ""}
+                              ><ha-icon icon=${part.icon!}></ha-icon>${part.short ?? nothing}</span
+                          >`
+                        : icon(part),
+                )}
+        </span>
+    </span>`;
+}
+
+/** Room for a measure read in fractions of a pixel, smaller than the 1/64 px a browser lays out in. */
+const SLACK_PX = 0.01;
+
+/**
+ * How a line fits, measured after a render with `drawn`, what that render showed: the button keeps its text while the
+ * main text isn't cut by it, and gets it back once the rest has the text's room to give, as the text comes first. The rest is in words
+ * while they fit, then as icons while those fit, then left out. A card renders again when the result differs.
+ */
+export function measureLine(root: ParentNode, drawn: LineFit): LineFit {
+    const cut = (part: HTMLElement | null) => !!part && part.scrollWidth > part.clientWidth + SLACK_PX;
+    const empty = (part: HTMLElement | null) => !part || (!part.textContent?.trim() && !part.childElementCount);
+    const main = root.querySelector<HTMLElement>(".look-line-main");
+    const text = root.querySelector<HTMLElement>(".look-line-label");
+    let label = drawn.label;
+    if (text && main) {
+        if (label) {
+            text.dataset.width = String(text.offsetWidth);
+            label = !cut(main);
+        } else {
+            // The rest takes what the main text and the button leave, so its width is the room the text would have.
+            const free = root.querySelector<HTMLElement>(".look-line-rest")?.clientWidth ?? 0;
+            label = !cut(main) && free >= Number(text.dataset.width ?? Infinity);
+        }
+    }
+    const long = root.querySelector<HTMLElement>(".look-rest-long");
+    const short = root.querySelector<HTMLElement>(".look-rest-short");
+    const rest = empty(long) || !cut(long) ? "words" : !empty(short) && !cut(short) ? "icons" : "none";
+    return { rest, label };
+}

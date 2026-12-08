@@ -30,7 +30,8 @@ import {
     wholeRows,
 } from "./list-size";
 import { COMPACT_ROW_PX, LAYOUTS, OVERVIEW_MIN_ROWS, layoutStyles, overviewSize } from "./layouts";
-import { lookHeader, lookScroll, markBar } from "./look";
+import { lineRest, lookHeader, lookLine, lookScroll, markBar, measureLine } from "./look";
+import type { LineFit, LinePart } from "./look";
 import { browserLanguage, translate } from "./localize/localize";
 import {
     ago,
@@ -95,16 +96,6 @@ const SLACK_PX = 0.01;
 
 const px = (value: string | undefined) => Number.parseFloat(value ?? "") || 0;
 
-/** One thing `line` says after its headline, in words or, where they don't fit, as an icon and a count. */
-interface LinePart {
-    tone?: "exception" | "down";
-    icon: string;
-    short?: number;
-    long: string;
-    /** Left out of the icons, which have less room. */
-    minor?: boolean;
-}
-
 /** The least a bar of `overview` leaves its name, the width of its icon, and the gap between its parts. */
 const NAME_PX = 64;
 const ICON_PX = 14;
@@ -157,7 +148,7 @@ export class PackageTrackerCard extends LitElement {
     @state() private overviewShort = false;
 
     /** How much of the rest `line` has room for: its words, its most pressing icons, or nothing. */
-    @state() private lineFit: "words" | "icons" | "none" = "words";
+    @state() private lineFit: LineFit = { rest: "words", label: true };
     private frame?: number;
     private readonly resizes = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(() => this.measureSoon());
     /** Keeps the times of the sensors' checks current between their updates. */
@@ -836,39 +827,18 @@ export class PackageTrackerCard extends LitElement {
         }
         const what = this.headlineWhat(headline);
         return html`
-            <ha-card class="line tone-${headline.kind} fit-${this.lineFit}">
+            <ha-card class="as-line look-line tone-${headline.kind} look-fit-${this.lineFit.rest}">
                 <span class="look-disc"><ha-icon icon=${HEADLINE_ICONS[headline.kind]}></ha-icon></span>
-                <span class="line-main">${headline.count ? `${headline.count} ${what}` : what}</span>
-                <span class="line-rest">
-                    <span class="rest-long" aria-hidden=${this.lineFit === "words" ? "false" : "true"}
-                        >${parts.map((part, index) => html`${index ? " · " : ""}<span class=${part.tone ?? ""}>${part.long}</span>`)}</span
-                    >
-                    <span class="rest-short" aria-hidden=${this.lineFit === "icons" ? "false" : "true"}>
-                        ${parts
-                            .filter((part) => !part.minor)
-                            .map(
-                                (part) =>
-                                    html`<span class="rest-item ${part.tone ?? ""}" title=${part.long} aria-label=${part.long}
-                                        ><ha-icon icon=${part.icon}></ha-icon>${part.short ?? nothing}</span
-                                    >`,
-                            )}
-                    </span>
-                </span>
+                <span class="look-line-main line-main">${headline.count ? `${headline.count} ${what}` : what}</span>
+                ${lineRest(parts, this.lineFit)}
             </ha-card>
         `;
     }
 
-    /**
-     * `line` says the rest in words while they fit beside the headline, then as the most pressing icons with their
-     * counts, and then not at all. Both forms are always laid out, so each can be measured whichever is shown.
-     */
+    /** Measures the line, as `measureLine()` says. */
     private fitLine(): void {
-        const fits = (selector: string) => {
-            const part = this.renderRoot.querySelector<HTMLElement>(selector);
-            return !part || part.scrollWidth <= part.clientWidth + SLACK_PX;
-        };
-        const fit = fits(".rest-long") ? "words" : fits(".rest-short") ? "icons" : "none";
-        if (fit !== this.lineFit) {
+        const fit = measureLine(this.renderRoot, this.lineFit);
+        if (fit.rest !== this.lineFit.rest || fit.label !== this.lineFit.label) {
             this.lineFit = fit;
         }
     }
@@ -1407,6 +1377,7 @@ export class PackageTrackerCard extends LitElement {
     static get styles(): CSSResultGroup {
         return [
             lookHeader,
+            lookLine,
             lookScroll,
             fadeStyles,
             layoutStyles,
