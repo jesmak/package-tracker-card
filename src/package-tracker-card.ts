@@ -270,6 +270,14 @@ export class PackageTrackerCard extends LitElement {
         return typeof config.height === "number" ? Math.floor((config.height + 8) / 64) : undefined;
     }
 
+    /** A height in pixels needn't end on a row outside a sections view, and what it has past the last whole one is the card's too. */
+    private overviewExtra(rows: number | undefined): number {
+        const config: Partial<PackageTrackerCardConfig> = this.config ?? {};
+        const tab = config.grid_options ? config.grid_options.rows : config.layout_options?.grid_rows;
+        const fromHeight = !(this.layout === "grid" && typeof tab === "number") && typeof config.rows !== "number";
+        return fromHeight && rows !== undefined && typeof config.height === "number" ? config.height - rowsHeight(rows) : 0;
+    }
+
     /** Back on the page, such as from another view, the card is followed and measured again without waiting for its data. */
     public connectedCallback(): void {
         super.connectedCallback();
@@ -706,7 +714,8 @@ export class PackageTrackerCard extends LitElement {
         const headline = headlineOf(chosen);
         const ready = headline.kind === "ready" ? headline.ready : [];
         // One package to collect is the headline's own. Several are each a row alike under it, so they read as one list.
-        const size = overviewSize(this.overviewRows(), ready.length);
+        const rows = this.overviewRows();
+        const size = overviewSize(rows, ready.length, this.overviewExtra(rows));
         const listed = ready.slice(0, size.pickupRows);
         const cells = size.barRows * 2;
         const shown = packages.length > cells ? packages.slice(0, cells - 1) : packages;

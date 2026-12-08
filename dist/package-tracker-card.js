@@ -740,11 +740,11 @@ var STEP_COUNT = 6;
 var LAYOUTS = ["full", "overview", "compact", "line"];
 var OVERVIEW_MIN_ROWS = 3;
 var PICKUP_ROW_PX = 24;
-function overviewSize(heldRows, pickups) {
+function overviewSize(heldRows, pickups, extraPx = 0) {
   const listable = pickups > 1 ? pickups : 0;
   const saved = 32 - PICKUP_ROW_PX;
   const rows = heldRows === void 0 ? OVERVIEW_MIN_ROWS + Math.max(0, Math.ceil((PICKUP_ROW_PX * listable - saved) / 64)) : Math.max(heldRows, OVERVIEW_MIN_ROWS);
-  const spare = 64 * (rows - OVERVIEW_MIN_ROWS);
+  const spare = 64 * (rows - OVERVIEW_MIN_ROWS) + (heldRows !== void 0 && heldRows >= OVERVIEW_MIN_ROWS ? extraPx : 0);
   const pickupRows = Math.min(listable, Math.floor((spare + saved) / PICKUP_ROW_PX));
   const room = spare + (pickupRows ? saved : 0) - PICKUP_ROW_PX * pickupRows;
   const barRows = 2 + Math.floor(room / 32);
@@ -3935,6 +3935,13 @@ var PackageTrackerCard = class extends i4 {
     }
     return typeof config.height === "number" ? Math.floor((config.height + 8) / 64) : void 0;
   }
+  /** A height in pixels needn't end on a row outside a sections view, and what it has past the last whole one is the card's too. */
+  overviewExtra(rows) {
+    const config = this.config ?? {};
+    const tab = config.grid_options ? config.grid_options.rows : config.layout_options?.grid_rows;
+    const fromHeight = !(this.layout === "grid" && typeof tab === "number") && typeof config.rows !== "number";
+    return fromHeight && rows !== void 0 && typeof config.height === "number" ? config.height - rowsHeight(rows) : 0;
+  }
   /** Back on the page, such as from another view, the card is followed and measured again without waiting for its data. */
   connectedCallback() {
     super.connectedCallback();
@@ -4314,7 +4321,8 @@ var PackageTrackerCard = class extends i4 {
     const packages = sortPackages(chosen);
     const headline = headlineOf(chosen);
     const ready = headline.kind === "ready" ? headline.ready : [];
-    const size = overviewSize(this.overviewRows(), ready.length);
+    const rows = this.overviewRows();
+    const size = overviewSize(rows, ready.length, this.overviewExtra(rows));
     const listed = ready.slice(0, size.pickupRows);
     const cells = size.barRows * 2;
     const shown = packages.length > cells ? packages.slice(0, cells - 1) : packages;

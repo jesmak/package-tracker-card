@@ -87,6 +87,9 @@ describe("overview's rows", () => {
         expect(overviewSize(3, 5)).toEqual({ rows: 3, pickupRows: 0, barRows: 2, spread: 0 });
         expect(overviewSize(4, 5)).toEqual({ rows: 4, pickupRows: 3, barRows: 2, spread: 0 });
         expect(overviewSize(5, 2)).toEqual({ rows: 5, pickupRows: 2, barRows: 4, spread: 24 / 5 });
+        // 240 px is three rows and 56 px: one more row of bars, and 24 px spread.
+        expect(overviewSize(3, 1, 56)).toEqual({ rows: 3, pickupRows: 0, barRows: 3, spread: 6 });
+        expect(overviewSize(undefined, 1, 56)).toEqual({ rows: 3, pickupRows: 0, barRows: 2, spread: 0 });
     });
 
     it("always end on the card's rows", () => {
@@ -294,6 +297,15 @@ describe("the layouts", () => {
         const element = await card([shipment({ status: 6 })], { layout: "compact", direction: "incoming" });
         expect(element.shadowRoot?.querySelector("ha-card")?.getAttribute("style")).toMatch(/--pt-columns: 18px minmax\(0, 1fr\) 58px$/);
         expect(all(element, ".row > *")).toHaveLength(3);
+    });
+
+    it("overview fills a height in pixels that ends between rows, and not one the rows already hold", async () => {
+        const five = [1, 2, 3, 4, 5].map((n) => shipment({ shipment_number: `JJFI000${n}` }));
+        const tall = await card(five, { layout: "overview", height: 240 });
+        expect(all(tall, ".bar")).toHaveLength(5);
+        expect(all(tall, ".bar.more")).toHaveLength(0);
+        const held = await card(five, { layout: "overview", height: 240, rows: 3 });
+        expect(all(held, ".bar.more")).toHaveLength(1);
     });
 
     it("line is always one row", async () => {
