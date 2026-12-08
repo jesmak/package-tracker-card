@@ -911,33 +911,26 @@ describe("which way a package goes", () => {
         return Object.fromEntries(
             [...root.querySelectorAll(".pkg")].map((item) => [
                 item.querySelector(".number")?.textContent ?? "",
-                item.querySelector(".direction")?.getAttribute("title") ?? "",
+                item.querySelector(".number")?.classList.contains("sent") ? "sent" : "",
             ]),
         );
     }
 
-    it("marks every package when the card lists both ways, one without a direction as incoming", async () => {
+    it("colours a sent package's number when the card lists both ways, one without a direction as incoming", async () => {
         const root = shadow(await card(hass({ [POSTI]: [WAITING, SENT] })));
-        expect(badges(root)).toEqual({ JJFI0002: "Lähetetty", JJFI0001: "Saapuva" });
+        expect(badges(root)).toEqual({ JJFI0002: "sent", JJFI0001: "" });
         expect(root.querySelectorAll(".source")).toHaveLength(2);
     });
 
-    it("marks every package when the card lists both ways, also when every package goes the same way", async () => {
-        // The setting decides, not what the integrations happen to send at the moment.
-        const root = shadow(await card(hass({ [POSTI]: [WAITING, COMING] })));
-        expect(badges(root)).toEqual({ JJFI0001: "Saapuva", JJFI0003: "Saapuva" });
-        expect(root.querySelectorAll(".source")).toHaveLength(2);
-    });
-
-    it("lists only the packages going the chosen way, and marks none of them", async () => {
+    it("lists only the packages going the chosen way, and colours none of them", async () => {
         const sent = shadow(await card(hass({ [POSTI]: [WAITING, SENT, COMING] }), { direction: "outgoing" }));
         expect(Object.keys(badges(sent))).toEqual(["JJFI0002"]);
-        expect(sent.querySelectorAll(".direction")).toHaveLength(0);
+        expect(sent.querySelectorAll(".sent")).toHaveLength(0);
 
         document.body.innerHTML = "";
         const incoming = shadow(await card(hass({ [POSTI]: [WAITING, SENT, COMING] }), { direction: "incoming" }));
         expect(Object.keys(badges(incoming))).toEqual(["JJFI0001", "JJFI0003"]);
-        expect(incoming.querySelectorAll(".direction")).toHaveLength(0);
+        expect(incoming.querySelectorAll(".sent")).toHaveLength(0);
     });
 
     it("lists at most max_events incoming packages and max_sent_events sent ones", async () => {
@@ -1073,11 +1066,10 @@ describe("the header", () => {
 describe("a package's first line", () => {
     const SENT: Shipment = { ...WAITING, shipment_number: "JJFI0002", direction: "outgoing", source: "PostNord" };
 
-    it("has the service's pill, and an arrow after the number that says which way it goes when both ways are listed", async () => {
+    it("has the service's pill, and no arrow, the direction being the number's colour", async () => {
         const root = shadow(await card(hass({ [POSTI]: [WAITING, SENT], [MATKAHUOLTO]: [] })));
         const tops = [...root.querySelectorAll(".pkg .top")];
-        expect(tops.map((top) => top.querySelector(".direction")?.getAttribute("icon"))).toEqual(["mdi:arrow-down", "mdi:arrow-up"]);
-        expect(tops.map((top) => top.querySelector(".direction")?.getAttribute("title"))).toEqual(["Saapuva", "Lähetetty"]);
+        expect(root.querySelector('.top ha-icon[icon^="mdi:arrow"]')).toBeNull();
         expect(tops.map((top) => top.querySelector(".source")?.textContent)).toEqual(["Posti", "PostNord"]);
     });
 
@@ -1089,9 +1081,8 @@ describe("a package's first line", () => {
         },
     );
 
-    it("has no arrow when only one way is listed, and no pill without a service", async () => {
+    it("has no pill without a service", async () => {
         const root = shadow(await card(hass({ [POSTI]: [{ ...WAITING, source: null }], [MATKAHUOLTO]: [] }), { direction: "incoming" }));
-        expect(root.querySelector(".direction")).toBeNull();
         expect(root.querySelector(".source")).toBeNull();
     });
 });
