@@ -1087,82 +1087,20 @@ var layoutStyles = /* @__PURE__ */ (() => i`
         }
     }
 
-    /* line. One row of a sections view, whatever it says. */
-    ha-card.line {
-        flex-direction: row;
-        align-items: center;
-        gap: 10px;
-        height: 56px;
-        padding: 12px;
-    }
-
-    .line .look-disc {
+    /* line. The shared look-line, in the headline's tone. Not named line, which is a package's event line. */
+    .as-line .look-disc {
         --look-state: var(--pt-tone);
     }
 
     .line-main {
-        flex: none;
-        font-size: 16px;
-        line-height: 24px;
         color: var(--pt-tone);
     }
 
-    /*
-     * The rest in words and as icons lie in one cell, the hidden one keeping its width, so the words can be measured for
-     * whether they fit whichever is shown.
-     */
-    .line-rest {
-        flex: 1 1 auto;
-        min-width: 0;
-        display: grid;
-        justify-items: end;
-        font-size: 13px;
-        line-height: 20px;
-        color: var(--secondary-text-color);
-    }
-
-    .rest-long,
-    .rest-short {
-        grid-area: 1 / 1;
-        max-width: 100%;
-        min-width: 0;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-    }
-
-    .fit-icons .rest-long,
-    .fit-none .rest-long,
-    .rest-short {
-        visibility: hidden;
-    }
-
-    .fit-icons .rest-short {
-        visibility: visible;
-    }
-
-    .rest-short {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-    }
-
-    .rest-item {
-        display: inline-flex;
-        align-items: center;
-        gap: 3px;
-        --mdc-icon-size: 16px;
-    }
-
-    .rest-item ha-icon {
-        display: flex;
-    }
-
-    .line-rest .exception {
+    .look-line-rest .exception {
         color: var(--error-color, #db4437);
     }
 
-    .line-rest .down {
+    .look-line-rest .down {
         color: var(--warning-color, #ffa600);
     }
 
@@ -1875,6 +1813,142 @@ var lookScroll = /* @__PURE__ */ (() => i`
 `)();
 function markBar(host, scroller) {
   host.style.setProperty("--look-bar", `${scroller ? scroller.offsetWidth - scroller.clientWidth : 0}px`);
+}
+var lookLine = /* @__PURE__ */ (() => i`
+    .look-line {
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        gap: 10px;
+        box-sizing: border-box;
+        height: 56px;
+        padding: 12px;
+    }
+
+    .look-line-main {
+        flex: 0 1 auto;
+        min-width: 0;
+        font-size: 16px;
+        line-height: 24px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    /* Its basis is 0, so the main text has the first claim on the room. The words and the icons lie in one cell, the
+       hidden one keeping its width, so each can be measured whichever is shown. */
+    .look-line-rest {
+        flex: 1 1 0;
+        min-width: 0;
+        display: grid;
+        justify-items: end;
+        font-size: 13px;
+        line-height: 20px;
+        color: var(--secondary-text-color);
+    }
+
+    .look-rest-long,
+    .look-rest-short {
+        grid-area: 1 / 1;
+        max-width: 100%;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .look-rest-short {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        visibility: hidden;
+    }
+
+    .look-fit-icons .look-rest-long,
+    .look-fit-none .look-rest-long {
+        visibility: hidden;
+    }
+
+    .look-fit-icons .look-rest-short {
+        visibility: visible;
+    }
+
+    .look-rest-item {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        --mdc-icon-size: 16px;
+    }
+
+    .look-rest-item ha-icon {
+        display: flex;
+    }
+
+    /* A part that is only an icon, in the words before the rest. */
+    .look-rest-icon {
+        display: inline-flex;
+        vertical-align: -3px;
+        margin-inline-end: 6px;
+        --mdc-icon-size: 16px;
+    }
+
+    .look-rest-short .look-rest-icon {
+        margin-inline-end: 0;
+    }
+
+    .look-line-iconic .look-line-label {
+        display: none;
+    }
+`)();
+function lineRest(parts, fit) {
+  const icon = (part) => {
+    const title = part.title ?? part.long ?? "";
+    return b2`<ha-icon
+            class="look-rest-icon ${part.tone ?? ""}"
+            icon=${part.icon ?? ""}
+            title=${title}
+            aria-label=${title}
+        ></ha-icon>`;
+  };
+  const worded = parts.filter((part) => part.long);
+  return b2`<span class="look-line-rest">
+        <span class="look-rest-long" aria-hidden=${fit.rest === "words" ? "false" : "true"}
+            >${parts.filter((part) => !part.long && part.icon).map(icon)}${worded.map(
+    (part, index) => b2`${index ? " \xB7 " : ""}<span class=${part.tone ?? ""} title=${part.title ?? A}>${part.long}</span>`
+  )}</span
+        >
+        <span class="look-rest-short" aria-hidden=${fit.rest === "icons" ? "false" : "true"}>
+            ${parts.filter((part) => part.icon && !part.minor).map(
+    (part) => part.long || part.short !== void 0 ? b2`<span
+                              class="look-rest-item ${part.tone ?? ""}"
+                              title=${part.title ?? part.long ?? ""}
+                              aria-label=${part.title ?? part.long ?? ""}
+                              ><ha-icon icon=${part.icon}></ha-icon>${part.short ?? A}</span
+                          >` : icon(part)
+  )}
+        </span>
+    </span>`;
+}
+var SLACK_PX = 0.01;
+function measureLine(root, drawn) {
+  const cut = (part) => !!part && part.scrollWidth > part.clientWidth + SLACK_PX;
+  const empty = (part) => !part || !part.textContent?.trim() && !part.childElementCount;
+  const main = root.querySelector(".look-line-main");
+  const text = root.querySelector(".look-line-label");
+  let label = drawn.label;
+  if (text && main) {
+    if (label) {
+      text.dataset.width = String(text.offsetWidth);
+      label = !cut(main);
+    } else {
+      const free = root.querySelector(".look-line-rest")?.clientWidth ?? 0;
+      label = !cut(main) && free >= Number(text.dataset.width ?? Infinity);
+    }
+  }
+  const long = root.querySelector(".look-rest-long");
+  const short = root.querySelector(".look-rest-short");
+  const rest = empty(long) || !cut(long) ? "words" : !empty(short) && !cut(short) ? "icons" : "none";
+  return { rest, label };
 }
 
 // src/packages.ts
@@ -3820,7 +3894,7 @@ var NARROW_PX = 400;
 var SEGMENTS_PX = 100;
 var DOTS_PX = 56;
 var GAP_PX = 8;
-var SLACK_PX = 0.01;
+var SLACK_PX2 = 0.01;
 var px = (value) => Number.parseFloat(value ?? "") || 0;
 var NAME_PX = 64;
 var ICON_PX = 14;
@@ -3849,7 +3923,7 @@ var PackageTrackerCard = class extends i4 {
     this.dots = false;
     this.shortTime = false;
     this.overviewShort = false;
-    this.lineFit = "words";
+    this.lineFit = { rest: "words", label: true };
     this.resizes = typeof ResizeObserver === "undefined" ? void 0 : new ResizeObserver(() => this.measureSoon());
     new ScrollFade(
       this,
@@ -4068,7 +4142,7 @@ var PackageTrackerCard = class extends i4 {
     const list = this.renderRoot.querySelector("ha-card > .list");
     const limited = this.config?.max_events != null || this.config?.max_sent_events != null;
     const held = heightStyle(this.config ?? {}, this.layout) !== "";
-    const fit = list && limited && held ? Math.max(1, Math.floor((list.clientHeight + SLACK_PX) / COMPACT_ROW_PX)) : void 0;
+    const fit = list && limited && held ? Math.max(1, Math.floor((list.clientHeight + SLACK_PX2) / COMPACT_ROW_PX)) : void 0;
     if (fit === this.rowsFit) {
       return false;
     }
@@ -4095,7 +4169,7 @@ var PackageTrackerCard = class extends i4 {
       const foot = px(style.paddingBottom) + px(style.borderBottomWidth);
       if (!list) {
         const end = card.lastElementChild?.getBoundingClientRect().bottom ?? box.top;
-        card.style.minHeight = `${wholeRows(end - box.top + foot - SLACK_PX)}px`;
+        card.style.minHeight = `${wholeRows(end - box.top + foot - SLACK_PX2)}px`;
       } else {
         const rest = list.getBoundingClientRect().top - box.top + foot;
         const fill = filledHeights(rest, natural, listHeight(this.sized()));
@@ -4168,7 +4242,7 @@ var PackageTrackerCard = class extends i4 {
     const foot = px(style.paddingBottom) + px(style.borderBottomWidth);
     if (!list) {
       const end = card.lastElementChild?.getBoundingClientRect().bottom ?? box.top;
-      card.style.minHeight = `${wholeRows(end - box.top + foot - SLACK_PX)}px`;
+      card.style.minHeight = `${wholeRows(end - box.top + foot - SLACK_PX2)}px`;
       return;
     }
     const listBox = list.getBoundingClientRect();
@@ -4422,35 +4496,17 @@ var PackageTrackerCard = class extends i4 {
     }
     const what = this.headlineWhat(headline);
     return b2`
-            <ha-card class="line tone-${headline.kind} fit-${this.lineFit}">
+            <ha-card class="as-line look-line tone-${headline.kind} look-fit-${this.lineFit.rest}">
                 <span class="look-disc"><ha-icon icon=${HEADLINE_ICONS[headline.kind]}></ha-icon></span>
-                <span class="line-main">${headline.count ? `${headline.count} ${what}` : what}</span>
-                <span class="line-rest">
-                    <span class="rest-long" aria-hidden=${this.lineFit === "words" ? "false" : "true"}
-                        >${parts.map((part, index) => b2`${index ? " \xB7 " : ""}<span class=${part.tone ?? ""}>${part.long}</span>`)}</span
-                    >
-                    <span class="rest-short" aria-hidden=${this.lineFit === "icons" ? "false" : "true"}>
-                        ${parts.filter((part) => !part.minor).map(
-      (part) => b2`<span class="rest-item ${part.tone ?? ""}" title=${part.long} aria-label=${part.long}
-                                        ><ha-icon icon=${part.icon}></ha-icon>${part.short ?? A}</span
-                                    >`
-    )}
-                    </span>
-                </span>
+                <span class="look-line-main line-main">${headline.count ? `${headline.count} ${what}` : what}</span>
+                ${lineRest(parts, this.lineFit)}
             </ha-card>
         `;
   }
-  /**
-   * `line` says the rest in words while they fit beside the headline, then as the most pressing icons with their
-   * counts, and then not at all. Both forms are always laid out, so each can be measured whichever is shown.
-   */
+  /** Measures the line, as `measureLine()` says. */
   fitLine() {
-    const fits = (selector) => {
-      const part = this.renderRoot.querySelector(selector);
-      return !part || part.scrollWidth <= part.clientWidth + SLACK_PX;
-    };
-    const fit = fits(".rest-long") ? "words" : fits(".rest-short") ? "icons" : "none";
-    if (fit !== this.lineFit) {
+    const fit = measureLine(this.renderRoot, this.lineFit);
+    if (fit.rest !== this.lineFit.rest || fit.label !== this.lineFit.label) {
       this.lineFit = fit;
     }
   }
@@ -4865,6 +4921,7 @@ var PackageTrackerCard = class extends i4 {
   static get styles() {
     return [
       lookHeader,
+      lookLine,
       lookScroll,
       fadeStyles,
       layoutStyles,

@@ -170,11 +170,11 @@ describe("measuring", () => {
     it("gives line words where they fit, else icons, else nothing, and words again once there is room", async () => {
         const element = await card([EXCEPTION, TODAY, SENT], { layout: "line" });
         const fitAt = async (long: number, short: number) => {
-            size(element.shadowRoot?.querySelector(".rest-long"), { clientWidth: 100, scrollWidth: long });
-            size(element.shadowRoot?.querySelector(".rest-short"), { clientWidth: 100, scrollWidth: short });
+            size(element.shadowRoot?.querySelector(".look-rest-long"), { clientWidth: 100, scrollWidth: long });
+            size(element.shadowRoot?.querySelector(".look-rest-short"), { clientWidth: 100, scrollWidth: short });
             (element as unknown as Fits).fitLine();
             await element.updateComplete;
-            return element.shadowRoot?.querySelector("ha-card")?.className.match(/fit-(\w+)/)?.[1];
+            return element.shadowRoot?.querySelector("ha-card")?.className.match(/look-fit-(\w+)/)?.[1];
         };
         expect(await fitAt(160, 90)).toBe("icons");
         expect(await fitAt(160, 140)).toBe("none");
@@ -273,14 +273,14 @@ describe("the layouts", () => {
     it("line says the most pressing thing and the rest in short", async () => {
         const element = await card([READY, EXCEPTION, TODAY, SENT], { layout: "line" });
         expect(element.shadowRoot?.querySelector(".line-main")?.textContent).toBe("1 noudettavissa");
-        expect(element.shadowRoot?.querySelector(".rest-long")?.textContent?.replace(/\s+/g, " ").trim()).toBe(
+        expect(element.shadowRoot?.querySelector(".look-rest-long")?.textContent?.replace(/\s+/g, " ").trim()).toBe(
             "1 poikkeama · 1 matkalla · 1 lähetetty",
         );
     });
 
     it("line has the most pressing of the rest as icons with counts too, named for a screen reader", async () => {
         const element = await card([EXCEPTION, TODAY, SENT], { layout: "line" });
-        expect(all(element, ".rest-item").map((item) => [item.getAttribute("aria-label"), item.textContent?.trim()])).toEqual([
+        expect(all(element, ".look-rest-item").map((item) => [item.getAttribute("aria-label"), item.textContent?.trim()])).toEqual([
             ["1 matkalla", "1"],
         ]);
     });

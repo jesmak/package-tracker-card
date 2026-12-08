@@ -379,82 +379,20 @@ export const layoutStyles = /* @__PURE__ */ (() => css`
         }
     }
 
-    /* line. One row of a sections view, whatever it says. */
-    ha-card.line {
-        flex-direction: row;
-        align-items: center;
-        gap: 10px;
-        height: 56px;
-        padding: 12px;
-    }
-
-    .line .look-disc {
+    /* line. The shared look-line, in the headline's tone. Not named line, which is a package's event line. */
+    .as-line .look-disc {
         --look-state: var(--pt-tone);
     }
 
     .line-main {
-        flex: none;
-        font-size: 16px;
-        line-height: 24px;
         color: var(--pt-tone);
     }
 
-    /*
-     * The rest in words and as icons lie in one cell, the hidden one keeping its width, so the words can be measured for
-     * whether they fit whichever is shown.
-     */
-    .line-rest {
-        flex: 1 1 auto;
-        min-width: 0;
-        display: grid;
-        justify-items: end;
-        font-size: 13px;
-        line-height: 20px;
-        color: var(--secondary-text-color);
-    }
-
-    .rest-long,
-    .rest-short {
-        grid-area: 1 / 1;
-        max-width: 100%;
-        min-width: 0;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-    }
-
-    .fit-icons .rest-long,
-    .fit-none .rest-long,
-    .rest-short {
-        visibility: hidden;
-    }
-
-    .fit-icons .rest-short {
-        visibility: visible;
-    }
-
-    .rest-short {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-    }
-
-    .rest-item {
-        display: inline-flex;
-        align-items: center;
-        gap: 3px;
-        --mdc-icon-size: 16px;
-    }
-
-    .rest-item ha-icon {
-        display: flex;
-    }
-
-    .line-rest .exception {
+    .look-line-rest .exception {
         color: var(--error-color, #db4437);
     }
 
-    .line-rest .down {
+    .look-line-rest .down {
         color: var(--warning-color, #ffa600);
     }
 

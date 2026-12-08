@@ -64,3 +64,40 @@ describe("the shared look", () => {
         expect(scrolled(part(120, 150), part(150, 290))).toBeUndefined();
     });
 });
+
+describe("measureLine", () => {
+    // happy-dom lays nothing out, so each part's widths are set as a browser would give them.
+    function line(widths: Record<string, [scroll: number, client: number]>, label = true): ParentNode {
+        const root = document.createElement("div");
+        root.innerHTML = `<span class="look-line-main">Main</span>
+            <span class="look-line-rest"><span class="look-rest-long">in words</span><span class="look-rest-short"><span>1</span></span></span>
+            ${label ? `<span class="look-line-label">Label</span>` : ""}`;
+        for (const [name, [scroll, client]] of Object.entries(widths)) {
+            const part = root.querySelector<HTMLElement>(`.${name}`)!;
+            Object.defineProperty(part, "scrollWidth", { value: scroll });
+            Object.defineProperty(part, "clientWidth", { value: client });
+            Object.defineProperty(part, "offsetWidth", { value: client });
+        }
+        return root;
+    }
+    const drawn = { rest: "words", label: true } as const;
+
+    it("says the rest in words while they fit, then as icons, then not at all", () => {
+        expect(look.measureLine(line({ "look-rest-long": [80, 100] }), drawn).rest).toBe("words");
+        expect(look.measureLine(line({ "look-rest-long": [120, 100], "look-rest-short": [20, 100] }), drawn).rest).toBe("icons");
+        expect(look.measureLine(line({ "look-rest-long": [120, 10], "look-rest-short": [20, 10] }), drawn).rest).toBe("none");
+    });
+
+    it("drops the button's text when the main text is cut, and gives it back once there is room for it", () => {
+        const root = line({ "look-line-main": [200, 150], "look-line-label": [60, 60] });
+        const dropped = look.measureLine(root, drawn);
+        expect(dropped.label).toBe(false);
+        expect(look.measureLine(root, dropped).label).toBe(false);
+        const tight = line({ "look-line-main": [100, 100], "look-line-rest": [40, 40] });
+        tight.querySelector<HTMLElement>(".look-line-label")!.dataset.width = "60";
+        expect(look.measureLine(tight, dropped).label).toBe(false);
+        const roomy = line({ "look-line-main": [100, 100], "look-line-rest": [70, 70] });
+        roomy.querySelector<HTMLElement>(".look-line-label")!.dataset.width = "60";
+        expect(look.measureLine(roomy, dropped).label).toBe(true);
+    });
+});
