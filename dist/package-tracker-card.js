@@ -1,4 +1,4 @@
-/*! package-tracker-card 2.6.0 | MIT License | includes QR Code Generator, Copyright (c) 2009 Kazuhiko Arase, MIT License */
+/*! package-tracker-card 3.0.0 | MIT License | includes QR Code Generator, Copyright (c) 2009 Kazuhiko Arase, MIT License */
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
 var __decorateClass = (decorators, target, key, kind) => {
@@ -711,8 +711,8 @@ var c4 = e5(class extends i5 {
 });
 
 // src/const.ts
-var CARD_VERSION = "2.6.0";
-var DEFAULT_SCROLL_INDICATOR = "both";
+var CARD_VERSION = "3.0.0";
+var DEFAULT_LIST_ROWS = 6;
 var DELIVERED = 0;
 var WAITING = 1;
 var RECEIVED = 2;
@@ -724,48 +724,432 @@ var UNKNOWN = 7;
 var STATUSES = [WAITING, RECEIVED, IN_TRANSPORT, IN_DELIVERY, READY_FOR_PICKUP, DELIVERED, RETURNED, UNKNOWN];
 var AT_PICKUP_POINT = [READY_FOR_PICKUP, DELIVERED, RETURNED];
 var FINISHED = [DELIVERED, RETURNED];
-var PROGRESS = {
-  [WAITING]: 0.08,
-  [RECEIVED]: 0.3,
-  [IN_TRANSPORT]: 0.55,
-  [IN_DELIVERY]: 0.75,
-  [READY_FOR_PICKUP]: 0.9,
-  [DELIVERED]: 1,
-  [RETURNED]: 1,
+var STEPS = {
+  [WAITING]: 1,
+  [RECEIVED]: 2,
+  [IN_TRANSPORT]: 3,
+  [IN_DELIVERY]: 4,
+  [READY_FOR_PICKUP]: 5,
+  [DELIVERED]: 6,
+  [RETURNED]: 6,
   [UNKNOWN]: 0
 };
+var STEP_COUNT = 6;
 
-// src/fade.ts
-var SCROLL_INDICATORS = ["both", "fade", "scrollbar"];
-function validScrollIndicator(config) {
-  return config.scroll_indicator === void 0 || config.scroll_indicator === null || SCROLL_INDICATORS.includes(config.scroll_indicator);
+// src/list-size.ts
+var ROW_PX = 56;
+var ROW_GAP_PX = 8;
+var DEFAULT_LIST_ROWS2 = 4;
+var REMOVED_OPTIONS = ["height_mode", "max_height", "row_step", "scroll_indicator"];
+function removedOptions(config) {
+  return REMOVED_OPTIONS.filter((name) => name in config);
 }
-function scrollIndicator(config, fallback) {
-  return config.scroll_indicator ?? fallback;
+function rowsHeight(rows) {
+  return rows * (ROW_PX + ROW_GAP_PX) - ROW_GAP_PX;
 }
-function scrollIndicatorSchema(text) {
+function rowsOf(height) {
+  return Math.max(1, Math.ceil((height + ROW_GAP_PX) / (ROW_PX + ROW_GAP_PX)));
+}
+function validRows(config, minRows) {
+  const rows = config.rows;
+  return rows === void 0 || rows === null || Number.isInteger(rows) && rows >= minRows;
+}
+function validHeight(config, minRows) {
+  const height = config.height;
+  return height === void 0 || height === null || typeof height === "number" && height >= rowsHeight(minRows);
+}
+function validListRows(config) {
+  const rows = config.list_rows;
+  return rows === void 0 || rows === null || Number.isInteger(rows) && rows >= 1;
+}
+function layoutRows(config) {
+  return config.grid_options ? config.grid_options.rows : config.layout_options?.grid_rows;
+}
+function wholeRows(height) {
+  return rowsHeight(rowsOf(height));
+}
+function listHeight(config) {
+  return (config.list_rows ?? DEFAULT_LIST_ROWS2) * (ROW_PX + ROW_GAP_PX);
+}
+function ownHeight(config) {
+  if (typeof config.rows === "number") {
+    return rowsHeight(config.rows);
+  }
+  return typeof config.height === "number" ? config.height : void 0;
+}
+function gridRows(config) {
+  const height = ownHeight(config);
+  return height === void 0 ? void 0 : rowsOf(height);
+}
+function heightStyle(config, layout) {
+  if (layout === "grid" && typeof layoutRows(config) === "number") {
+    return "height: 100%";
+  }
+  const height = ownHeight(config);
+  return height === void 0 ? "" : `height: ${height}px`;
+}
+function cardSize(config, rest = 2) {
+  const set = layoutRows(config);
+  const held = typeof set === "number" ? rowsHeight(set) : ownHeight(config);
+  return Math.ceil((held ?? wholeRows(listHeight(config) + rest * (ROW_PX + ROW_GAP_PX))) / 50);
+}
+function filledHeights(rest, list, most) {
+  const content = rest + Math.min(list, most);
+  const card = wholeRows(content - 0.01);
+  return list > most ? { card, list: most + card - content } : { card };
+}
+
+// src/localize/languages/en.json
+var en_default = {
+  common: {
+    invalid_configuration: "Invalid configuration",
+    removed_options: "These options are no longer in use, {options}. Remove them. The README's section on upgrading tells more.",
+    invalid_rows: "Invalid rows. It must be a whole number of at least {min}.",
+    invalid_height: "Invalid height. It must be a number of pixels, at least {min}.",
+    invalid_list_rows: "Invalid list_rows. It must be a whole number of at least 1.",
+    description: "Package tracker card for tracking parcels",
+    name: "Package tracker card",
+    title: "Packages",
+    incoming_moving: "Incoming packages on their way",
+    outgoing_moving: "Sent packages on their way",
+    checked: "checked",
+    just_now: "just now",
+    unavailable: "not available",
+    no_entity: "No such entity:",
+    no_entities: "No package sensors yet. Add a sensor in the card's settings.",
+    pickup_by: "Pick up by",
+    estimated: "Estimated",
+    show_code: "Show the pickup code",
+    compartment: "Compartment",
+    shelf: "Shelf",
+    show_qr: "Show the QR code",
+    qr_code: "QR code",
+    close: "Close",
+    parcels: "parcels"
+  },
+  statuses: {
+    "0": "Delivered",
+    "1": "Waiting",
+    "2": "Received by the carrier",
+    "3": "In transit",
+    "4": "Being delivered",
+    "5": "Ready for pickup",
+    "6": "Returned to sender",
+    "7": "Exception"
+  },
+  direction: {
+    incoming: "Incoming",
+    outgoing: "Sent"
+  },
+  editor: {
+    entity: "Tracked accounts",
+    entity_helper: "The accounts whose packages are shown. Packages from several are listed together.",
+    title: "Title",
+    title_helper: "If you want no title at all, set it to a space.",
+    icon: "Icon",
+    statuses: "Statuses to show",
+    statuses_helper: "Only packages with one of these statuses are listed. With none chosen, all of them are.",
+    direction: "Direction",
+    direction_helper: "Incoming packages, sent ones, or both. When the card shows both, an arrow after each package's number says which way it goes. A package whose direction the integration doesn't give is taken as incoming.",
+    direction_all: "All",
+    direction_incoming: "Incoming",
+    direction_outgoing: "Sent",
+    max_events: "Most incoming packages to show",
+    max_sent_events: "Most sent packages to show",
+    list_rows: "Greatest height of the list, in rows",
+    list_rows_helper: "The rows are those of a sections view. Meant for a card whose height adjusts by itself. With this you can limit how tall the card gets.",
+    show_progress: "Progress bar",
+    show_latest_event: "Status and time",
+    show_latest_event_message: "Latest event",
+    show_latest_event_location: "Latest location",
+    show_origin: "Sender",
+    show_destination: "Destination",
+    show_destination_helper: "Where the package is going. The pickup point when the carrier names one.",
+    show_pickup: "Pickup time",
+    show_pickup_helper: "Adds the pickup deadline to that row, or the estimated delivery while the package is still on its way.",
+    show_details: "Weight and parcels",
+    show_details_helper: "The package's weight and how many parcels it has.",
+    show_sensors: "Show the package sensors' status when there's nothing to list",
+    show_sensors_helper: "Each package sensor, and when it last checked for packages. A sensor that doesn't answer is always shown as a warning, whether there are packages or not.",
+    wrap_text: "Wrap long texts",
+    wrap_text_helper: "When this is off, overlong texts are cut short instead of wrapping.",
+    pickup_code: "Pickup code",
+    pickup_code_helper: "The code the package can be picked up with. It must be turned on in the integration's settings too.",
+    pickup_code_hidden: "Never shown",
+    pickup_code_always: "Always shown",
+    pickup_code_toggle: "Revealed when clicked",
+    tracking_link: "Package tracking",
+    tracking_link_helper: "A click on what opens the official package tracking page.",
+    tracking_link_row: "The whole row",
+    tracking_link_number: "The shipment number",
+    tracking_link_none: "Nothing"
+  }
+};
+
+// src/localize/languages/fi.json
+var fi_default = {
+  common: {
+    invalid_configuration: "Virheellinen konfiguraatio",
+    removed_options: "N\xE4m\xE4 asetukset eiv\xE4t ole en\xE4\xE4 k\xE4yt\xF6ss\xE4, {options}. Poista ne. Lis\xE4tietoja README:n p\xE4ivitysosiosta.",
+    invalid_rows: "Virheellinen rows. Sen on oltava kokonaisluku, v\xE4hint\xE4\xE4n {min}.",
+    invalid_height: "Virheellinen height. Sen on oltava luku pikselein\xE4, v\xE4hint\xE4\xE4n {min}.",
+    invalid_list_rows: "Virheellinen list_rows. Sen on oltava kokonaisluku, v\xE4hint\xE4\xE4n 1.",
+    description: "Kortti pakettil\xE4hetysten seuraamiseen",
+    name: "L\xE4hetysten seuranta",
+    title: "Paketit",
+    incoming_moving: "Saapuvia paketteja matkalla",
+    outgoing_moving: "L\xE4hetettyj\xE4 paketteja matkalla",
+    checked: "tarkistettu",
+    just_now: "juuri nyt",
+    unavailable: "ei k\xE4ytett\xE4viss\xE4",
+    no_entity: "Entiteetti\xE4 ei ole:",
+    no_entities: "Ei viel\xE4 pakettiantureita. Lis\xE4\xE4 anturi kortin asetuksista.",
+    pickup_by: "Nouda viimeist\xE4\xE4n",
+    estimated: "Arvio",
+    show_code: "N\xE4yt\xE4 noutokoodi",
+    compartment: "Lokero",
+    shelf: "Hylly",
+    show_qr: "N\xE4yt\xE4 QR-koodi",
+    qr_code: "QR-koodi",
+    close: "Sulje",
+    parcels: "kollia"
+  },
+  statuses: {
+    "0": "Toimitettu",
+    "1": "Odottaa",
+    "2": "Vastaanotettu",
+    "3": "Kuljetuksessa",
+    "4": "Toimituksessa",
+    "5": "Noudettavissa",
+    "6": "Palautettu l\xE4hett\xE4j\xE4lle",
+    "7": "Poikkeama"
+  },
+  direction: {
+    incoming: "Saapuva",
+    outgoing: "L\xE4hetetty"
+  },
+  editor: {
+    entity: "Seurattavat tilit",
+    entity_helper: "Tilit, joiden paketit n\xE4ytet\xE4\xE4n. Useamman tilin paketit listataan yhdess\xE4.",
+    title: "Otsikko",
+    title_helper: "Jos et halua otsikkoa ollenkaan, laita sis\xE4ll\xF6ksi v\xE4lily\xF6nti.",
+    icon: "Kuvake",
+    statuses: "N\xE4ytett\xE4v\xE4t tilat",
+    statuses_helper: "Listalla n\xE4ytet\xE4\xE4n vain paketit, joilla on jokin n\xE4ist\xE4 tiloista. Jos mit\xE4\xE4n ei ole valittu, n\xE4ytet\xE4\xE4n kaikki.",
+    direction: "Suunta",
+    direction_helper: "Saapuvat paketit, l\xE4hetetyt tai molemmat. Kun kortti n\xE4ytt\xE4\xE4 molemmat, nuoli paketin tunnuksen per\xE4ss\xE4 kertoo, kumpaan suuntaan se kulkee. Paketti, jonka suuntaa integraatio ei kerro, tulkitaan saapuvaksi.",
+    direction_all: "Kaikki",
+    direction_incoming: "Saapuvat",
+    direction_outgoing: "L\xE4hetetyt",
+    max_events: "Saapuvia paketteja enint\xE4\xE4n",
+    max_sent_events: "L\xE4hetettyj\xE4 paketteja enint\xE4\xE4n",
+    list_rows: "Listan suurin korkeus rivein\xE4",
+    list_rows_helper: "Riveill\xE4 tarkoitetaan osiot-n\xE4kym\xE4n rivik\xE4sitett\xE4. Tarkoitettu k\xE4ytett\xE4v\xE4ksi, kun kortin korkeus s\xE4\xE4tyy automaattisesti. T\xE4ll\xE4 asetuksella voit rajoittaa kortin enimm\xE4iskorkeutta.",
+    show_progress: "Edistymispalkki",
+    show_latest_event: "Tila ja aika",
+    show_latest_event_message: "Viimeisin tapahtuma",
+    show_latest_event_location: "Viimeisin sijainti",
+    show_origin: "L\xE4hett\xE4j\xE4",
+    show_destination: "M\xE4\xE4r\xE4np\xE4\xE4",
+    show_destination_helper: "Minne paketti on menossa. Noutopaikka, jos kuljetusyhti\xF6 kertoo sen.",
+    show_pickup: "Noutoaika",
+    show_pickup_helper: "Lis\xE4\xE4 samalle riville noudon m\xE4\xE4r\xE4ajan, tai arvioidun toimituksen kun paketti on viel\xE4 matkalla.",
+    show_details: "Paino ja kollit",
+    show_details_helper: "Paketin paino ja kollien m\xE4\xE4r\xE4.",
+    show_sensors: "N\xE4yt\xE4 pakettianturien tila, kun paketteja ei ole",
+    show_sensors_helper: "Jokainen pakettianturi, ja milloin se viimeksi tarkisti paketit. Anturi, joka ei vastaa, n\xE4ytet\xE4\xE4n varoituksena aina, oli paketteja tai ei.",
+    wrap_text: "Rivit\xE4 pitk\xE4t tekstit",
+    wrap_text_helper: "Kun asetus on pois p\xE4\xE4lt\xE4, ylipitk\xE4t tekstit lyhennet\xE4\xE4n rivitt\xE4misen sijaan.",
+    pickup_code: "Noutokoodi",
+    pickup_code_helper: "Koodi, jolla paketin voi noutaa. Oltava p\xE4\xE4ll\xE4 my\xF6s integraation asetuksissa.",
+    pickup_code_hidden: "Ei n\xE4ytet\xE4",
+    pickup_code_always: "N\xE4ytet\xE4\xE4n aina",
+    pickup_code_toggle: "Paljastuu napsauttamalla",
+    tracking_link: "L\xE4hetyksen seuranta",
+    tracking_link_helper: "Mist\xE4 napsauttamalla virallinen l\xE4hetyksen seuranta avautuu.",
+    tracking_link_row: "Koko rivilt\xE4",
+    tracking_link_number: "L\xE4hetystunnuksesta",
+    tracking_link_none: "Ei mist\xE4\xE4n"
+  }
+};
+
+// src/localize/localize.ts
+var FILES = { "./languages/en.json": en_default, "./languages/fi.json": fi_default };
+var LANGUAGES = Object.fromEntries(
+  Object.entries(FILES).map(([path, table]) => [path.replace(/^.*\/|\.json$/g, "").toLowerCase(), table])
+);
+var LANGUAGE_CODES = Object.keys(LANGUAGES).sort();
+function translate(language, key) {
+  for (const code of languageCodes(language)) {
+    const text = read(LANGUAGES[code], key);
+    if (text !== void 0) {
+      return text;
+    }
+  }
+  return read(LANGUAGES.en, key) ?? key;
+}
+function languageCodes(language) {
+  const tag = (language ?? "en").trim().toLowerCase().replace(/_/g, "-");
+  const base = tag.split("-")[0];
+  return tag === base ? [base] : [tag, base];
+}
+function read(table, key) {
+  let value = table;
+  for (const part of key.split(".")) {
+    if (value === null || typeof value !== "object") {
+      return void 0;
+    }
+    value = value[part];
+  }
+  return typeof value === "string" ? value : void 0;
+}
+function browserLanguage() {
+  return document.documentElement.lang || navigator.language || "en";
+}
+
+// src/editor.ts
+var DEFAULTS = {
+  show_progress: true,
+  show_pickup: true,
+  show_details: false,
+  show_sensors: true,
+  wrap_text: false,
+  pickup_code: "hidden",
+  tracking_link: "row",
+  direction: "all",
+  show_latest_event: true,
+  show_latest_event_message: true,
+  show_latest_event_location: true,
+  show_origin: true,
+  show_destination: true
+};
+function withTitle(config) {
+  const { name, ...rest } = config;
+  return name === void 0 || rest.title !== void 0 ? { ...rest } : { ...rest, title: name };
+}
+function trackingEntities(hass) {
+  return Object.keys(hass.states).filter((id) => Array.isArray(hass.states[id]?.attributes?.packages)).sort();
+}
+function dropdown(name, values, text) {
+  return {
+    name,
+    required: true,
+    selector: { select: { mode: "dropdown", options: values.map((value) => ({ value, label: text(`editor.${name}_${value}`) })) } }
+  };
+}
+var toggle = (name) => ({ name, selector: { boolean: {} } });
+function schema(hass, config, text) {
+  const direction = config.direction ?? "all";
+  const held = heightStyle(config, "grid") !== "";
   return [
     {
-      name: "scroll_indicator",
+      name: "entity",
+      required: true,
+      selector: { entity: { multiple: true, include_entities: trackingEntities(hass) } }
+    },
+    { name: "title", selector: { text: {} } },
+    { name: "icon", selector: { icon: {} } },
+    dropdown("direction", ["all", "incoming", "outgoing"], text),
+    ...direction === "outgoing" ? [] : [{ name: "max_events", selector: { number: { min: 1, max: 50, step: 1, mode: "box" } } }],
+    ...direction === "incoming" ? [] : [{ name: "max_sent_events", selector: { number: { min: 1, max: 50, step: 1, mode: "box" } } }],
+    {
+      name: "statuses",
       selector: {
         select: {
-          mode: "dropdown",
-          options: SCROLL_INDICATORS.map((value) => ({ value, label: text(`editor.scroll_indicator_${value}`) }))
+          multiple: true,
+          mode: "list",
+          options: STATUSES.map((status) => ({ value: String(status), label: text(`statuses.${status}`) }))
         }
       }
-    }
+    },
+    ...held ? [] : [{ name: "list_rows", selector: { number: { min: 1, max: 20, step: 1, mode: "box" } } }],
+    dropdown("tracking_link", ["row", "number", "none"], text),
+    toggle("show_progress"),
+    toggle("show_latest_event"),
+    toggle("show_latest_event_message"),
+    toggle("show_latest_event_location"),
+    toggle("show_origin"),
+    toggle("show_destination"),
+    toggle("show_pickup"),
+    dropdown("pickup_code", ["hidden", "always", "toggle"], text),
+    toggle("show_details"),
+    ...held ? [] : [toggle("wrap_text")],
+    toggle("show_sensors")
   ];
 }
-function scrollIndicatorData(config, fallback) {
-  return { ...config, scroll_indicator: scrollIndicator(config, fallback) };
-}
-function tidyScrollIndicator(config, fallback) {
-  const tidied = { ...config };
-  if (scrollIndicator(tidied, fallback) === fallback) {
-    delete tidied.scroll_indicator;
+var PackageTrackerCardEditor = class extends i4 {
+  constructor() {
+    super(...arguments);
+    this.config = { type: "custom:package-tracker-card", entity: [] };
   }
-  return tidied;
-}
+  setConfig(config) {
+    this.config = withTitle(config);
+  }
+  render() {
+    if (!this.hass) {
+      return A;
+    }
+    const entity = typeof this.config.entity === "string" ? [this.config.entity] : this.config.entity;
+    const statuses = (this.config.statuses?.length ? this.config.statuses : STATUSES).map(String);
+    return b2`
+            <ha-form
+                .hass=${this.hass}
+                .data=${{ ...DEFAULTS, list_rows: DEFAULT_LIST_ROWS, ...this.config, entity, statuses }}
+                .schema=${schema(this.hass, this.config, (key) => this.text(key))}
+                .computeLabel=${(entry) => this.text(`editor.${entry.name}`)}
+                .computeHelper=${(entry) => this.helper(entry.name)}
+                @value-changed=${this.valueChanged}
+            ></ha-form>
+        `;
+  }
+  valueChanged(event) {
+    const config = { ...event.detail.value };
+    const chosen = (config.statuses ?? []).map(Number);
+    const statuses = STATUSES.filter((status) => chosen.includes(status));
+    if (statuses.length === 0 || statuses.length === STATUSES.length) {
+      delete config.statuses;
+    } else {
+      config.statuses = statuses;
+    }
+    if (config.list_rows === DEFAULT_LIST_ROWS) {
+      delete config.list_rows;
+    }
+    for (const key of ["max_events", "max_sent_events", "list_rows", "title", "icon"]) {
+      const value = config[key];
+      if (value === void 0 || value === null || String(value) === "") {
+        delete config[key];
+      }
+    }
+    for (const [key, value] of Object.entries(DEFAULTS)) {
+      if (config[key] === value) {
+        delete config[key];
+      }
+    }
+    this.dispatchEvent(new CustomEvent("config-changed", { detail: { config }, bubbles: true, composed: true }));
+  }
+  text(key) {
+    return translate(this.language(), key);
+  }
+  helper(name) {
+    const key = `editor.${name}_helper`;
+    const helper = translate(this.language(), key);
+    return helper === key ? void 0 : helper;
+  }
+  language() {
+    return this.hass?.locale?.language ?? this.hass?.language ?? browserLanguage();
+  }
+};
+__decorateClass([
+  n4({ attribute: false })
+], PackageTrackerCardEditor.prototype, "hass", 2);
+__decorateClass([
+  r5()
+], PackageTrackerCardEditor.prototype, "config", 2);
+PackageTrackerCardEditor = __decorateClass([
+  t3("package-tracker-card-editor")
+], PackageTrackerCardEditor);
+
+// src/fade.ts
 var fadeStyles = i`
     .fades {
         --fade-length: min(24px, 25%);
@@ -773,27 +1157,46 @@ var fadeStyles = i`
     }
 
     .fade-top {
-        mask-image: linear-gradient(
-            to bottom,
-            #000 var(--fade-top-offset, 0px),
-            transparent var(--fade-top-offset, 0px),
-            #000 calc(var(--fade-top-offset, 0px) + var(--fade-length, 24px))
-        );
+        mask-image:
+            linear-gradient(
+                to bottom,
+                #000 var(--fade-top-offset, 0px),
+                transparent var(--fade-top-offset, 0px),
+                #000 calc(var(--fade-top-offset, 0px) + var(--fade-length, 24px))
+            ),
+            linear-gradient(#000, #000);
     }
 
     .fade-bottom {
-        mask-image: linear-gradient(to top, transparent, #000 var(--fade-length, 24px));
+        mask-image: linear-gradient(to top, transparent, #000 var(--fade-length, 24px)), linear-gradient(#000, #000);
     }
 
     .fade-top.fade-bottom {
-        mask-image: linear-gradient(
-            to bottom,
-            #000 var(--fade-top-offset, 0px),
-            transparent var(--fade-top-offset, 0px),
-            #000 calc(var(--fade-top-offset, 0px) + var(--fade-length, 24px)),
-            #000 calc(100% - var(--fade-length, 24px)),
-            transparent
-        );
+        mask-image:
+            linear-gradient(
+                to bottom,
+                #000 var(--fade-top-offset, 0px),
+                transparent var(--fade-top-offset, 0px),
+                #000 calc(var(--fade-top-offset, 0px) + var(--fade-length, 24px)),
+                #000 calc(100% - var(--fade-length, 24px)),
+                transparent
+            ),
+            linear-gradient(#000, #000);
+    }
+
+    /*
+     * The fade stops short of the part's own scrollbar, which a second layer keeps whole. --look-bar is what the bar
+     * takes, from look.ts, and nothing in a card without it.
+     */
+    .fade-top,
+    .fade-bottom {
+        mask-size:
+            calc(100% - var(--look-bar, 0px)) 100%,
+            var(--look-bar, 0px) 100%;
+        mask-position:
+            0 0,
+            100% 0;
+        mask-repeat: no-repeat;
     }
 
     /* Over the card's own scrollbar style, whatever its selector. */
@@ -875,497 +1278,100 @@ var ScrollFade = class {
   }
 };
 
-// src/height.ts
-var HEIGHT_MODES = ["auto", "fixed", "max"];
-var pixels = (value) => value == null || typeof value === "number" && Number.isFinite(value) && value > 0;
-function validHeight(config) {
-  return (config.height_mode == null || HEIGHT_MODES.includes(config.height_mode)) && pixels(config.height) && pixels(config.max_height);
-}
-function heightMode(config) {
-  return config.height_mode ?? (config.height ? "fixed" : config.max_height ? "max" : "auto");
-}
-var ROW_HEIGHT = 56;
-var ROW_GAP = 8;
-function heightStyle(config, layout, minimum = 0) {
-  const rows = config.grid_options ? config.grid_options.rows : config.layout_options?.grid_rows;
-  if (layout === "grid" && typeof rows === "number") {
-    return "height: 100%";
-  }
-  const mode = heightMode(config);
-  if (mode === "fixed" && config.height) {
-    return `height: ${Math.max(config.height, minimum)}px`;
-  }
-  return mode === "max" && config.max_height ? `max-height: ${Math.max(config.max_height, minimum)}px` : "";
-}
-function gridMinRows(minimum) {
-  return Math.max(1, Math.ceil((minimum + ROW_GAP) / (ROW_HEIGHT + ROW_GAP)));
-}
-function heightCardSize(config, content, minimum = 0) {
-  const mode = heightMode(config);
-  if (mode === "fixed" && config.height) {
-    return Math.max(1, Math.round(Math.max(config.height, minimum) / 50));
-  }
-  return mode === "max" && config.max_height ? Math.max(1, Math.min(content, Math.round(Math.max(config.max_height, minimum) / 50))) : content;
-}
-
-// src/rows.ts
-var ROW_STEPS = ["full", "half"];
-var ROW_PX = 64;
-var ROW_GAP_PX = 8;
-function validRowStep(config) {
-  return config.row_step === void 0 || config.row_step === null || ROW_STEPS.includes(config.row_step);
-}
-var step = (config) => config.row_step === "half" ? ROW_PX / 2 : ROW_PX;
-var SLACK_PX = 0.01;
-function drawnScale(card) {
-  const layout = Number.parseFloat(getComputedStyle(card).width) || 0;
-  const drawn = card.getBoundingClientRect().width;
-  return layout > 0 && drawn > 0 ? drawn / layout : 1;
-}
-function filledHeight(content, config, limit = Infinity) {
-  return Math.min(Math.max(1, Math.ceil((content - SLACK_PX + ROW_GAP_PX) / step(config))) * step(config) - ROW_GAP_PX, limit);
-}
-function spareRoom(filled, content) {
-  return Math.max(0, Math.floor(filled - content + SLACK_PX));
-}
-function heldSpare(held, content) {
-  const spare = spareRoom(held, content);
-  return spare < ROW_PX ? spare : 0;
-}
-function fillLimit(config, layout, minimum = 0) {
-  const rows = config.grid_options ? config.grid_options.rows : config.layout_options?.grid_rows;
-  if (layout !== "grid" || typeof rows === "number") {
-    return 0;
-  }
-  const mode = heightMode(config);
-  if (mode === "fixed" && config.height) {
-    return 0;
-  }
-  if (mode !== "max" || !config.max_height) {
-    return Infinity;
-  }
-  const down = Math.floor((config.max_height + ROW_GAP_PX) / step(config)) * step(config) - ROW_GAP_PX;
-  return Math.max(down, filledHeight(minimum, config));
-}
-function filledStyle(config, layout, minimum, filled) {
-  const limit = fillLimit(config, layout, minimum);
-  if (!limit) {
-    return heightStyle(config, layout, minimum);
-  }
-  return [limit < Infinity && `max-height: ${limit}px`, filled && `min-height: ${filled}px`].filter(Boolean).join("; ");
-}
-function rowStepSchema(config, text) {
-  if (heightMode(config) === "fixed" && config.height) {
-    return [];
-  }
-  return [
-    {
-      name: "row_step",
-      selector: {
-        select: { mode: "dropdown", options: ROW_STEPS.map((value) => ({ value, label: text(`editor.row_step_${value}`) })) }
-      }
+// src/look.ts
+var lookHeader = /* @__PURE__ */ (() => i`
+    .look-header {
+        flex: none;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        height: 32px;
+        min-width: 0;
     }
-  ];
-}
-function rowStepData(config) {
-  return { ...config, row_step: config.row_step ?? "full" };
-}
-function tidyRowStep(config) {
-  const tidied = { ...config };
-  if (tidied.row_step !== "half" || heightMode(tidied) === "fixed" && tidied.height) {
-    delete tidied.row_step;
-  }
-  return tidied;
-}
 
-// src/localize/languages/en.json
-var en_default = {
-  common: {
-    invalid_configuration: "Invalid configuration",
-    invalid_height: "Invalid height. height and max_height must be positive numbers of pixels, and height_mode auto, fixed or max.",
-    invalid_row_step: "Invalid rounding. row_step must be full or half.",
-    invalid_scroll_indicator: "Invalid scroll_indicator. It must be both, fade or scrollbar.",
-    description: "Package tracker card for tracking parcels",
-    name: "Package tracker card",
-    no_packages: "No packages to track at the moment",
-    checked: "checked",
-    just_now: "just now",
-    unavailable: "not available",
-    no_entity: "No such entity:",
-    no_entities: "No tracking sensors yet. Add one in the card's settings.",
-    pickup_by: "Pick up by",
-    estimated: "Estimated",
-    show_code: "Show the pickup code",
-    compartment: "Compartment",
-    shelf: "Shelf",
-    show_qr: "Show the QR code",
-    qr_code: "QR code",
-    close: "Close",
-    parcels: "parcels"
-  },
-  statuses: {
-    "0": "Delivered",
-    "1": "Waiting",
-    "2": "Received by the carrier",
-    "3": "In transit",
-    "4": "Being delivered",
-    "5": "Ready for pickup",
-    "6": "Returned to sender",
-    "7": "Exception"
-  },
-  direction: {
-    incoming: "Incoming",
-    outgoing: "Sent"
-  },
-  editor: {
-    entity: "Tracked accounts",
-    entity_helper: "The accounts whose packages are shown. Packages from several are listed together.",
-    title: "Title",
-    statuses: "Statuses to show",
-    statuses_helper: "Only packages with one of these statuses are listed. With none chosen, all of them are.",
-    direction: "Direction",
-    direction_helper: "Incoming packages, sent ones, or both. When the card shows both, each package has a marker that says which way it goes. A package whose direction the integration doesn't give is incoming.",
-    direction_all: "All",
-    direction_incoming: "Incoming",
-    direction_outgoing: "Sent",
-    max_events: "Most incoming packages to show",
-    max_sent_events: "Most sent packages to show",
-    row_step: "Rounding in a sections view",
-    row_step_helper: "With automatic row height, the card's height is rounded up to whole rows, or to half rows to save space.",
-    row_step_full: "Whole rows",
-    row_step_half: "Half rows",
-    scroll_indicator: "Scrolling",
-    scroll_indicator_helper: "Shown when the card's height is limited and its content doesn't all fit",
-    scroll_indicator_both: "Faded edge and scrollbar",
-    scroll_indicator_fade: "Faded edge",
-    scroll_indicator_scrollbar: "Scrollbar",
-    show_progress: "Progress bar",
-    show_latest_event: "Status and time",
-    show_latest_event_message: "Latest event",
-    show_latest_event_location: "Latest location",
-    show_origin: "Sender",
-    show_destination: "Destination",
-    show_destination_helper: "Where the package is going. The pickup point when the carrier names one.",
-    show_pickup: "Pickup time",
-    show_pickup_helper: "Adds the pickup deadline to that row, or the estimated delivery while the package is still on its way.",
-    show_details: "Weight and parcels",
-    show_details_helper: "The package's weight and how many parcels it has.",
-    show_sensors: "Show the package sensors' status when there's nothing to list",
-    show_sensors_helper: "Each package sensor, and when it last checked for packages. A sensor that doesn't answer gets a warning.",
-    wrap_text: "Wrap long texts",
-    wrap_text_helper: "When this is off, overlong texts are cut short instead of wrapping.",
-    pickup_code: "Pickup code",
-    pickup_code_helper: "The code the package can be picked up with. It must be turned on in the integration's settings too.",
-    pickup_code_hidden: "Never shown",
-    pickup_code_always: "Always shown",
-    pickup_code_toggle: "Revealed when clicked",
-    tracking_link: "Package tracking",
-    tracking_link_helper: "A click on what opens the official package tracking page.",
-    tracking_link_row: "The whole tile",
-    tracking_link_number: "The shipment number",
-    tracking_link_none: "Nothing"
-  }
-};
-
-// src/localize/languages/fi.json
-var fi_default = {
-  common: {
-    invalid_configuration: "Virheellinen konfiguraatio",
-    invalid_height: "Virheellinen korkeus. Korkeuksien (height ja max_height) on oltava positiivisia lukuja pikselein\xE4, ja korkeustilan (height_mode) auto, fixed tai max.",
-    invalid_row_step: "Virheellinen py\xF6ristys. Py\xF6ristyksen (row_step) on oltava full tai half.",
-    invalid_scroll_indicator: "Virheellinen scroll_indicator. Sen on oltava both, fade tai scrollbar.",
-    description: "Kortti pakettil\xE4hetysten seuraamiseen",
-    name: "L\xE4hetysten seuranta",
-    no_packages: "Ei seurattavia paketteja t\xE4ll\xE4 hetkell\xE4",
-    checked: "tarkistettu",
-    just_now: "juuri nyt",
-    unavailable: "ei k\xE4ytett\xE4viss\xE4",
-    no_entity: "Entiteetti\xE4 ei ole:",
-    no_entities: "Ei viel\xE4 seurantasensoreita. Lis\xE4\xE4 sensori kortin asetuksista.",
-    pickup_by: "Nouda viimeist\xE4\xE4n",
-    estimated: "Arvio",
-    show_code: "N\xE4yt\xE4 noutokoodi",
-    compartment: "Lokero",
-    shelf: "Hylly",
-    show_qr: "N\xE4yt\xE4 QR-koodi",
-    qr_code: "QR-koodi",
-    close: "Sulje",
-    parcels: "kollia"
-  },
-  statuses: {
-    "0": "Toimitettu",
-    "1": "Odottaa",
-    "2": "Vastaanotettu",
-    "3": "Kuljetuksessa",
-    "4": "Toimituksessa",
-    "5": "Noudettavissa",
-    "6": "Palautettu l\xE4hett\xE4j\xE4lle",
-    "7": "Poikkeama"
-  },
-  direction: {
-    incoming: "Saapuva",
-    outgoing: "L\xE4hetetty"
-  },
-  editor: {
-    entity: "Seurattavat tilit",
-    entity_helper: "Tilit, joiden paketit n\xE4ytet\xE4\xE4n. Useamman tilin paketit listataan yhdess\xE4.",
-    title: "Otsikko",
-    statuses: "N\xE4ytett\xE4v\xE4t tilat",
-    statuses_helper: "Listalla n\xE4ytet\xE4\xE4n vain paketit, joilla on jokin n\xE4ist\xE4 tiloista. Jos mit\xE4\xE4n ei ole valittu, n\xE4ytet\xE4\xE4n kaikki.",
-    direction: "Suunta",
-    direction_helper: "Saapuvat paketit, l\xE4hetetyt tai molemmat. Kun kortti n\xE4ytt\xE4\xE4 molemmat, jokaisen paketin kohdalla on ilmaisin, joka kertoo kumpaan suuntaan se kulkee. Paketti, jonka suuntaa integraatio ei kerro, on saapuva.",
-    direction_all: "Kaikki",
-    direction_incoming: "Saapuvat",
-    direction_outgoing: "L\xE4hetetyt",
-    max_events: "Saapuvia paketteja enint\xE4\xE4n",
-    max_sent_events: "L\xE4hetettyj\xE4 paketteja enint\xE4\xE4n",
-    row_step: "Py\xF6ristys osioihin jaetussa n\xE4kym\xE4ss\xE4",
-    row_step_helper: "Automaattisella rivikorkeudella kortin korkeus py\xF6ristet\xE4\xE4n yl\xF6sp\xE4in kokonaisiin riveihin, tai tilan s\xE4\xE4st\xE4miseksi puolikkaisiin riveihin.",
-    row_step_full: "Kokonaisiin riveihin",
-    row_step_half: "Puolikkaisiin riveihin",
-    scroll_indicator: "Vieritys",
-    scroll_indicator_helper: "N\xE4kyy, kun kortin korkeus on rajattu eik\xE4 koko sis\xE4lt\xF6 mahdu siihen",
-    scroll_indicator_both: "H\xE4ivytetty reuna ja vierityspalkki",
-    scroll_indicator_fade: "H\xE4ivytetty reuna",
-    scroll_indicator_scrollbar: "Vierityspalkki",
-    show_progress: "Edistymispalkki",
-    show_latest_event: "Tila ja aika",
-    show_latest_event_message: "Viimeisin tapahtuma",
-    show_latest_event_location: "Viimeisin sijainti",
-    show_origin: "L\xE4hett\xE4j\xE4",
-    show_destination: "M\xE4\xE4r\xE4np\xE4\xE4",
-    show_destination_helper: "Minne paketti on menossa. Noutopaikka, jos kuljetusyhti\xF6 kertoo sen.",
-    show_pickup: "Noutoaika",
-    show_pickup_helper: "Lis\xE4\xE4 samalle riville noudon m\xE4\xE4r\xE4ajan, tai arvioidun toimituksen kun paketti on viel\xE4 matkalla.",
-    show_details: "Paino ja kollit",
-    show_details_helper: "Paketin paino ja kollien m\xE4\xE4r\xE4.",
-    show_sensors: "N\xE4yt\xE4 pakettisensorien tila, kun paketteja ei ole",
-    show_sensors_helper: "Jokainen pakettisensori, ja milloin viimeksi se tarkisti paketit. Sensoreista, jotka eiv\xE4t vastaa, n\xE4ytet\xE4\xE4n varoitus.",
-    wrap_text: "Rivit\xE4 pitk\xE4t tekstit",
-    wrap_text_helper: "Kun asetus on pois p\xE4\xE4lt\xE4, ylipitk\xE4t tekstit lyhennet\xE4\xE4n rivitt\xE4misen sijaan.",
-    pickup_code: "Noutokoodi",
-    pickup_code_helper: "Koodi, jolla paketin voi noutaa. Oltava p\xE4\xE4ll\xE4 my\xF6s integraation asetuksissa.",
-    pickup_code_hidden: "Ei n\xE4ytet\xE4",
-    pickup_code_always: "N\xE4ytet\xE4\xE4n aina",
-    pickup_code_toggle: "Paljastuu napsauttamalla",
-    tracking_link: "L\xE4hetyksen seuranta",
-    tracking_link_helper: "Mist\xE4 napsauttamalla virallinen l\xE4hetyksen seuranta avautuu.",
-    tracking_link_row: "Koko laatikosta",
-    tracking_link_number: "L\xE4hetystunnuksesta",
-    tracking_link_none: "Ei mist\xE4\xE4n"
-  }
-};
-
-// src/localize/localize.ts
-var FILES = { "./languages/en.json": en_default, "./languages/fi.json": fi_default };
-var LANGUAGES = Object.fromEntries(
-  Object.entries(FILES).map(([path, table]) => [path.replace(/^.*\/|\.json$/g, "").toLowerCase(), table])
-);
-var LANGUAGE_CODES = Object.keys(LANGUAGES).sort();
-function translate(language, key) {
-  for (const code of languageCodes(language)) {
-    const text = read(LANGUAGES[code], key);
-    if (text !== void 0) {
-      return text;
+    .look-title {
+        flex: 1 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 20px;
+        line-height: 24px;
+        font-weight: 400;
+        color: var(--primary-text-color);
     }
-  }
-  return read(LANGUAGES.en, key) ?? key;
-}
-function languageCodes(language) {
-  const tag = (language ?? "en").trim().toLowerCase().replace(/_/g, "-");
-  const base = tag.split("-")[0];
-  return tag === base ? [base] : [tag, base];
-}
-function read(table, key) {
-  let value = table;
-  for (const part of key.split(".")) {
-    if (value === null || typeof value !== "object") {
-      return void 0;
-    }
-    value = value[part];
-  }
-  return typeof value === "string" ? value : void 0;
-}
-function browserLanguage() {
-  return document.documentElement.lang || navigator.language || "en";
-}
 
-// src/editor.ts
-var DEFAULTS = {
-  show_progress: true,
-  show_pickup: true,
-  show_details: false,
-  show_sensors: true,
-  wrap_text: false,
-  pickup_code: "hidden",
-  tracking_link: "row",
-  direction: "all",
-  show_latest_event: true,
-  show_latest_event_message: true,
-  show_latest_event_location: true,
-  show_origin: true,
-  show_destination: true
-};
-function withTitle(config) {
-  const { name, ...rest } = config;
-  return name === void 0 || rest.title !== void 0 ? { ...rest } : { ...rest, title: name };
-}
-function trackingEntities(hass) {
-  return Object.keys(hass.states).filter((id) => Array.isArray(hass.states[id]?.attributes?.packages)).sort();
-}
-function schema(hass, config, text) {
-  return [
-    {
-      name: "entity",
-      required: true,
-      selector: { entity: { multiple: true, include_entities: trackingEntities(hass) } }
-    },
-    { name: "title", selector: { text: {} } },
-    {
-      name: "statuses",
-      selector: {
-        select: {
-          multiple: true,
-          mode: "list",
-          options: STATUSES.map((status) => ({ value: String(status), label: text(`statuses.${status}`) }))
+    /* Flex boxes without a line height: an inline icon's line box sits it below the disc's centre. */
+    .look-disc {
+        flex: none;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        line-height: 0;
+        width: 32px;
+        height: 32px;
+        border-radius: 50%;
+        background: color-mix(in srgb, var(--look-state, var(--secondary-text-color)) 16%, transparent);
+        color: var(--look-state, var(--state-icon-color, var(--secondary-text-color)));
+        --mdc-icon-size: 20px;
+    }
+
+    .look-disc ha-icon {
+        display: flex;
+    }
+
+    /* The title's 24 px line ends 4 px above the row's end, so this line starts 2 px under it. */
+    .look-sub {
+        flex: none;
+        min-width: 0;
+        margin-top: -2px;
+        font-size: 12px;
+        line-height: 16px;
+        color: var(--secondary-text-color);
+    }
+
+    /* Indented to the title: the disc and the gap. */
+    .look-header:has(.look-disc) + .look-sub {
+        padding-inline-start: 40px;
+    }
+`)();
+var lookScroll = /* @__PURE__ */ (() => i`
+    .look-scroll {
+        overflow-y: auto;
+        scrollbar-gutter: stable;
+        scrollbar-color: auto;
+        margin-inline-end: calc((var(--look-pad, 16px) + var(--look-bar, 0px)) / -2);
+        padding-inline-end: max(0px, (var(--look-pad, 16px) - var(--look-bar, 0px)) / 2);
+    }
+
+    .look-scroll::-webkit-scrollbar {
+        width: 4px;
+    }
+
+    .look-scroll::-webkit-scrollbar-thumb {
+        border-radius: 999px;
+        background: color-mix(in srgb, var(--secondary-text-color) 45%, transparent);
+    }
+
+    .look-scroll::-webkit-scrollbar-thumb:hover {
+        background: var(--secondary-text-color);
+    }
+
+    /* While a fold slides, set by the card on an ancestor, the thumb would change size on every frame. */
+    .look-sliding .look-scroll::-webkit-scrollbar-thumb {
+        background: transparent;
+    }
+
+    @supports not selector(::-webkit-scrollbar) {
+        .look-scroll {
+            scrollbar-width: thin;
+            scrollbar-color: color-mix(in srgb, var(--secondary-text-color) 45%, transparent) transparent;
         }
-      }
-    },
-    {
-      name: "direction",
-      selector: {
-        select: {
-          mode: "dropdown",
-          options: [
-            { value: "all", label: text("editor.direction_all") },
-            { value: "incoming", label: text("editor.direction_incoming") },
-            { value: "outgoing", label: text("editor.direction_outgoing") }
-          ]
-        }
-      }
-    },
-    {
-      type: "grid",
-      name: "",
-      schema: [
-        { name: "max_events", selector: { number: { min: 1, max: 50, step: 1, mode: "box" } } },
-        { name: "max_sent_events", selector: { number: { min: 1, max: 50, step: 1, mode: "box" } } }
-      ]
-    },
-    ...rowStepSchema(config, text),
-    ...scrollIndicatorSchema(text),
-    {
-      name: "pickup_code",
-      selector: {
-        select: {
-          mode: "dropdown",
-          options: [
-            { value: "hidden", label: text("editor.pickup_code_hidden") },
-            { value: "always", label: text("editor.pickup_code_always") },
-            { value: "toggle", label: text("editor.pickup_code_toggle") }
-          ]
-        }
-      }
-    },
-    {
-      name: "tracking_link",
-      selector: {
-        select: {
-          mode: "dropdown",
-          options: [
-            { value: "row", label: text("editor.tracking_link_row") },
-            { value: "number", label: text("editor.tracking_link_number") },
-            { value: "none", label: text("editor.tracking_link_none") }
-          ]
-        }
-      }
-    },
-    {
-      type: "grid",
-      name: "",
-      schema: [
-        { name: "show_progress", selector: { boolean: {} } },
-        { name: "show_details", selector: { boolean: {} } },
-        { name: "wrap_text", selector: { boolean: {} } },
-        { name: "show_latest_event", selector: { boolean: {} } },
-        { name: "show_latest_event_message", selector: { boolean: {} } },
-        { name: "show_latest_event_location", selector: { boolean: {} } },
-        { name: "show_origin", selector: { boolean: {} } },
-        { name: "show_destination", selector: { boolean: {} } },
-        { name: "show_pickup", selector: { boolean: {} } },
-        { name: "show_sensors", selector: { boolean: {} } }
-      ]
     }
-  ];
+`)();
+function markBar(host, scroller) {
+  host.style.setProperty("--look-bar", `${scroller ? scroller.offsetWidth - scroller.clientWidth : 0}px`);
 }
-var PackageTrackerCardEditor = class extends i4 {
-  constructor() {
-    super(...arguments);
-    this.config = { type: "custom:package-tracker-card", entity: [] };
-  }
-  setConfig(config) {
-    this.config = withTitle(config);
-  }
-  render() {
-    if (!this.hass) {
-      return A;
-    }
-    const entity = typeof this.config.entity === "string" ? [this.config.entity] : this.config.entity;
-    const statuses = (this.config.statuses?.length ? this.config.statuses : STATUSES).map(String);
-    return b2`
-            <ha-form
-                .hass=${this.hass}
-                .data=${{ ...DEFAULTS, ...scrollIndicatorData(rowStepData(this.config), DEFAULT_SCROLL_INDICATOR), entity, statuses }}
-                .schema=${schema(this.hass, this.config, (key) => this.text(key))}
-                .computeLabel=${(entry) => this.text(`editor.${entry.name}`)}
-                .computeHelper=${(entry) => this.helper(entry.name)}
-                @value-changed=${this.valueChanged}
-            ></ha-form>
-        `;
-  }
-  valueChanged(event) {
-    const config = tidyScrollIndicator(tidyRowStep(event.detail.value), DEFAULT_SCROLL_INDICATOR);
-    const chosen = (config.statuses ?? []).map(Number);
-    const statuses = STATUSES.filter((status) => chosen.includes(status));
-    if (statuses.length === 0 || statuses.length === STATUSES.length) {
-      delete config.statuses;
-    } else {
-      config.statuses = statuses;
-    }
-    for (const key of ["max_events", "max_sent_events", "title"]) {
-      const value = config[key];
-      if (value === void 0 || value === null || String(value) === "") {
-        delete config[key];
-      }
-    }
-    for (const [key, value] of Object.entries(DEFAULTS)) {
-      if (config[key] === value) {
-        delete config[key];
-      }
-    }
-    this.dispatchEvent(new CustomEvent("config-changed", { detail: { config }, bubbles: true, composed: true }));
-  }
-  text(key) {
-    return translate(this.language(), key);
-  }
-  helper(name) {
-    const key = `editor.${name}_helper`;
-    const helper = translate(this.language(), key);
-    return helper === key ? void 0 : helper;
-  }
-  language() {
-    return this.hass?.locale?.language ?? this.hass?.language ?? browserLanguage();
-  }
-};
-__decorateClass([
-  n4({ attribute: false })
-], PackageTrackerCardEditor.prototype, "hass", 2);
-__decorateClass([
-  r5()
-], PackageTrackerCardEditor.prototype, "config", 2);
-PackageTrackerCardEditor = __decorateClass([
-  t3("package-tracker-card-editor")
-], PackageTrackerCardEditor);
 
 // src/packages.ts
 var ICONS = [
@@ -1558,20 +1564,38 @@ function moment(date) {
 function iconFor(status) {
   return ICONS[status] ?? UNKNOWN_ICON;
 }
-function formatDateTime(date) {
+function momentOf(date) {
   if (date && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
-    const parsed2 = Date.parse(date);
-    return !Number.isNaN(parsed2) && new Date(parsed2).toISOString().startsWith(date) ? date : "";
+    const [year, month, day] = date.split("-").map(Number);
+    const at2 = new Date(year, month - 1, day);
+    return at2.getMonth() === month - 1 && at2.getDate() === day ? { at: at2, timed: false } : void 0;
   }
-  const parsed = date ? new Date(date) : null;
-  if (!parsed || Number.isNaN(parsed.getTime())) {
+  const at = date ? new Date(date) : null;
+  return at && !Number.isNaN(at.getTime()) ? { at, timed: true } : void 0;
+}
+function clock(at, style) {
+  return new Intl.DateTimeFormat(style.language, { hour: "numeric", minute: "2-digit", hour12: style.hour12 }).format(at);
+}
+function formatDateTime(date, style) {
+  const moment2 = momentOf(date);
+  if (!moment2) {
     return "";
   }
-  const pad = (value) => String(value).padStart(2, "0");
-  return `${parsed.getFullYear()}-${pad(parsed.getMonth() + 1)}-${pad(parsed.getDate())} ${pad(parsed.getHours())}:${pad(parsed.getMinutes())}`;
+  const day = new Intl.DateTimeFormat(style.language, { day: "numeric", month: "numeric", year: "numeric" }).format(moment2.at);
+  return moment2.timed ? `${day} ${clock(moment2.at, style)}` : day;
 }
-function progressOf(status) {
-  return PROGRESS[status] ?? PROGRESS[UNKNOWN];
+function stepsOf(status) {
+  return STEPS[status] ?? STEPS[UNKNOWN];
+}
+function formatShort(date, style, now = Date.now()) {
+  const moment2 = momentOf(date);
+  if (!moment2) {
+    return "";
+  }
+  if (moment2.timed && moment2.at.toDateString() === new Date(now).toDateString()) {
+    return clock(moment2.at, style);
+  }
+  return new Intl.DateTimeFormat(style.language, { day: "numeric", month: "numeric" }).format(moment2.at);
 }
 function trackingUrl(item) {
   if (typeof item.tracking_url !== "string") {
@@ -3244,28 +3268,13 @@ console.info(
   "color: orange; font-weight: bold; background: black",
   "color: white; font-weight: bold; background: dimgray"
 );
-var CARD_EDGES = 26;
-var TITLE = 41;
-var ITEM_PADDING = 12;
-var PROGRESS_MARGIN = 6;
-var LINE = 16;
-var HELD_MINIMUM = {
-  wide: { line: 32, lineOneBadge: 32, progress: 22, status: 18, bar: 18 },
-  narrow: { line: 49, lineOneBadge: 49, progress: 40, status: 30, bar: 18 },
-  veryNarrow: { line: 82, lineOneBadge: 65, progress: 52, status: 42, bar: 18 }
-};
-var SLACK_PX2 = 0.01;
-function heightAt(element, width) {
-  element.style.flex = "none";
-  element.style.width = `${width}px`;
-  const height = px(getComputedStyle(element).height);
-  element.style.flex = "";
-  element.style.width = "";
-  return height;
-}
-function px(value) {
-  return Number.parseFloat(value ?? "") || 0;
-}
+var MIN_ROWS = 3;
+var NARROW_PX = 400;
+var SEGMENTS_PX = 100;
+var DOTS_PX = 56;
+var GAP_PX = 8;
+var SLACK_PX = 0.01;
+var px = (value) => Number.parseFloat(value ?? "") || 0;
 var registry = window;
 registry.customCards = registry.customCards ?? [];
 registry.customCards.push({
@@ -3279,14 +3288,14 @@ var PackageTrackerCard = class extends i4 {
   constructor() {
     super();
     this.revealed = /* @__PURE__ */ new Set();
-    this.filled = 0;
-    this.spare = 0;
-    this.splits = /* @__PURE__ */ new Set();
+    this.narrow = false;
+    this.dots = false;
+    this.shortTime = false;
     this.resizes = typeof ResizeObserver === "undefined" ? void 0 : new ResizeObserver(() => this.measureSoon());
     new ScrollFade(
       this,
-      () => this.heightStyle() ? this.renderRoot.querySelectorAll(".list") : [],
-      () => scrollIndicator(this.config ?? {}, DEFAULT_SCROLL_INDICATOR)
+      () => this.renderRoot.querySelectorAll(".list"),
+      () => this.config?.hide_scrollbar ? "fade" : "both"
     );
   }
   static getConfigElement() {
@@ -3306,67 +3315,39 @@ var PackageTrackerCard = class extends i4 {
     const badLink = config?.tracking_link != null && !["row", "number", "none"].includes(config.tracking_link);
     const badDirection = config?.direction != null && !["all", "incoming", "outgoing"].includes(config.direction);
     const badCode = config?.pickup_code != null && !["hidden", "always", "toggle"].includes(config.pickup_code);
-    if (noEntity || badCount || badStatuses || badLink || badDirection || badCode) {
+    const badTypes = config?.hide_scrollbar != null && typeof config.hide_scrollbar !== "boolean" || config?.title != null && typeof config.title !== "string" || config?.icon != null && typeof config.icon !== "string";
+    if (noEntity || badCount || badStatuses || badLink || badDirection || badCode || badTypes) {
       throw new Error(translate(browserLanguage(), "common.invalid_configuration"));
     }
-    if (!validHeight(config)) {
-      throw new Error(translate(browserLanguage(), "common.invalid_height"));
+    const removed = removedOptions(config);
+    if (removed.length > 0) {
+      throw new Error(translate(browserLanguage(), "common.removed_options").replace("{options}", removed.join(", ")));
     }
-    if (!validRowStep(config)) {
-      throw new Error(translate(browserLanguage(), "common.invalid_row_step"));
+    if (!validRows(config, MIN_ROWS)) {
+      throw new Error(translate(browserLanguage(), "common.invalid_rows").replace("{min}", String(MIN_ROWS)));
     }
-    if (!validScrollIndicator(config)) {
-      throw new Error(translate(browserLanguage(), "common.invalid_scroll_indicator"));
+    if (!validHeight(config, MIN_ROWS)) {
+      throw new Error(translate(browserLanguage(), "common.invalid_height").replace("{min}", String(rowsHeight(MIN_ROWS))));
+    }
+    if (!validListRows(config)) {
+      throw new Error(translate(browserLanguage(), "common.invalid_list_rows"));
     }
     this.config = withTitle(config);
   }
+  /** The configuration with the card's own default for the list's greatest height. */
+  sized() {
+    return this.config ? { ...this.config, list_rows: this.config.list_rows ?? DEFAULT_LIST_ROWS } : {};
+  }
   getCardSize() {
-    const packages = this.hass && this.config ? this.shown(this.hass, this.config) : [];
-    return heightCardSize(this.config ?? {}, 1 + packages.length * 2, this.minimumHeight());
+    return cardSize(this.sized());
   }
   /**
-   * In a sections view the card takes a whole section by default and is never narrower than three quarters of one,
-   * nor lower than its minimum. Home Assistant holds rows set in the layout tab to that minimum.
+   * In a sections view the card takes a whole section by default and is never narrower than three quarters of one. With
+   * no rows or height of its own it follows its content, which the layout tab calls automatic.
    */
   getGridOptions() {
-    return { columns: 12, rows: "auto", min_columns: 9, min_rows: gridMinRows(this.minimumHeight()) };
-  }
-  /**
-   * Held to a height, the title and one whole package still fit while every sensor answers: its number, its progress
-   * line and the lines the configuration shows, each on one line. At the narrowest its columns can be, or at the width
-   * it is measured to have, whichever needs more: a whole section counts as wide, 11 columns or fewer as narrow. The
-   * number is counted as long as Posti's, and the badge of the service it came from as there, since only the data
-   * says whether it is. A longer number scrolls the rest of the package with the list.
-   */
-  minimumHeight() {
-    const byColumns = this.minimumFor(this.columns() <= 11 ? "narrow" : "wide");
-    return Math.max(byColumns, this.widthClass ? this.minimumFor(this.widthClass) : 0);
-  }
-  minimumFor(widthClass) {
-    const config = this.config;
-    if (!config) {
-      return 0;
-    }
-    const sizes = HELD_MINIMUM[widthClass];
-    const bar = config.show_progress !== false;
-    const status = config.show_latest_event !== false;
-    const progress = bar && status ? sizes.progress : status ? sizes.status : bar ? sizes.bar : 0;
-    const message = config.show_latest_event_message !== false;
-    const destination = config.show_destination !== false || config.show_pickup !== false || !message && (config.pickup_code ?? "hidden") !== "hidden";
-    const lines = [
-      config.show_details === true,
-      message,
-      config.show_latest_event_location !== false,
-      config.show_origin !== false,
-      destination
-    ].filter(Boolean).length;
-    return CARD_EDGES + (config.title ? TITLE : 0) + ITEM_PADDING + ((config.direction ?? "all") === "all" ? sizes.line : sizes.lineOneBadge) + (progress ? progress + PROGRESS_MARGIN : 0) + lines * LINE;
-  }
-  /** The columns set in the layout tab, in either form Home Assistant has saved them, or a whole section. */
-  columns() {
-    const config = this.config;
-    const columns = config?.grid_options ? config.grid_options.columns : typeof config?.layout_options?.grid_columns === "number" ? config.layout_options.grid_columns * 3 : void 0;
-    return typeof columns === "number" ? columns : 12;
+    const rows = gridRows(this.config ?? {});
+    return { columns: 12, min_columns: 9, min_rows: MIN_ROWS, ...rows === void 0 ? {} : { rows } };
   }
   /** Back on the page, such as from another view, the card is followed and measured again without waiting for its data. */
   connectedCallback() {
@@ -3375,7 +3356,7 @@ var PackageTrackerCard = class extends i4 {
       this.requestUpdate();
     }
     this.clock = setInterval(() => {
-      if (this.renderRoot.querySelector(".sensor, .chip")) {
+      if (this.renderRoot.querySelector(".sensors")) {
         this.requestUpdate();
       }
     }, 6e4);
@@ -3384,137 +3365,123 @@ var PackageTrackerCard = class extends i4 {
     super.disconnectedCallback();
     clearInterval(this.clock);
     this.resizes?.disconnect();
-    this.observed = void 0;
     cancelAnimationFrame(this.frame ?? 0);
   }
+  /**
+   * Measured after every render and every change in the card's size, on the next frame and once however often it is
+   * asked. A hidden card measures nothing, and measures again when it is shown, as its size changes.
+   */
   measureSoon() {
     cancelAnimationFrame(this.frame ?? 0);
     this.frame = requestAnimationFrame(() => {
-      if (this.measureWidth() && this.measureSplits()) {
-        this.fillRows();
+      markBar(this, this.renderRoot.querySelector(".look-scroll"));
+      const width = this.renderRoot.querySelector("ha-card")?.offsetWidth ?? 0;
+      if (width > 0 && width < NARROW_PX !== this.narrow) {
+        this.narrow = !this.narrow;
+        return;
       }
+      if (this.fitProgress()) {
+        return;
+      }
+      this.alignEnds();
+      this.fillRows();
     });
   }
   /**
-   * Puts a package's badges on a line of their own under its number only when they don't fit beside it: when the
-   * number's longest word wouldn't fit beside the badges at their narrowest, one above the other, or the line would be
-   * taller there than with the badges under the number. Beside the number, the badges take what the whole number
-   * leaves them, never less than their narrowest. Each line is held to its drawn height meanwhile, its overflow
-   * clipped so that a part laid out wider than it gives the list no scrollbar, so nothing around it moves. Held, the
-   * card keeps the width its least height is measured for instead (see `render`), so nothing is measured.
-   * Returns false when the layout changed.
+   * The progress line keeps to one line at any width, its status in a column as wide as the language's longest. While
+   * the full time leaves them 100 px, the steps are segments that fill the line. Below that they are dots, and when even
+   * the dots don't fit beside the full time, the time is short. Last of all the status is cut short. Says whether that
+   * changed, as the card then draws itself again and is measured once more.
    */
-  measureSplits() {
-    const card = this.renderRoot.querySelector("ha-card");
-    const lines = card ? [...card.querySelectorAll(".line[data-number]")].filter((line) => line.querySelector(".badges")) : [];
-    if (!card?.clientWidth || this.heightStyle() || !lines.length) {
-      return true;
-    }
-    const scale = drawnScale(card);
-    const width = (element) => element.getBoundingClientRect().width / scale;
-    const parts = lines.map((line) => ({
-      line,
-      number: line.querySelector(".number"),
-      badges: line.querySelector(".badges"),
-      icon: line.querySelector("ha-icon")
-    }));
-    const list = card.querySelector(".list");
-    const heights = lines.map((line) => Math.round(px(getComputedStyle(line).height) * 64) / 64);
-    lines.forEach((line, index) => {
-      line.style.height = `${heights[index]}px`;
-      line.style.overflow = "hidden";
-    });
-    list?.style.setProperty("overflow-anchor", "none");
-    card.classList.add("measuring");
-    const least = parts.map(({ number, badges }) => ({ number: width(number), badges: width(badges) }));
-    card.classList.replace("measuring", "measuring-whole");
-    const whole = parts.map(({ number }) => width(number));
-    card.classList.remove("measuring-whole");
-    const next = /* @__PURE__ */ new Set();
-    parts.forEach(({ line, number, badges, icon }, index) => {
+  fitProgress() {
+    const line = this.renderRoot.querySelector(".progress");
+    let dots = false;
+    let shortTime = false;
+    if (line?.querySelector(".steps") && line.querySelector(".latest")) {
       const style = getComputedStyle(line);
-      const gap = px(style.columnGap);
-      const lineWidth = width(line);
-      const iconWidth = icon ? width(icon) : 0;
-      const iconHeight = icon ? px(getComputedStyle(icon).height) : 0;
-      const room = lineWidth - iconWidth - 2 * gap;
-      const fits = least[index].number + least[index].badges <= room + SLACK_PX2;
-      const badgesBeside = Math.max(room - whole[index], least[index].badges);
-      const beside = Math.max(iconHeight, heightAt(number, room - badgesBeside), heightAt(badges, badgesBeside));
-      const under = Math.max(iconHeight, heightAt(number, lineWidth - iconWidth - gap)) + px(style.rowGap) + heightAt(badges, lineWidth);
-      if (!fits || beside > under + SLACK_PX2) {
-        next.add(line.dataset.number);
-      }
-    });
-    lines.forEach((line) => {
-      line.style.height = "";
-      line.style.overflow = "";
-    });
-    list?.style.removeProperty("overflow-anchor");
-    if (next.size === this.splits.size && [...next].every((number) => this.splits.has(number))) return true;
-    this.splits = next;
-    return false;
-  }
-  /**
-   * Keeps the width class of the card's content, as a held card's lines switch, read in a frame rather than in the
-   * observer's callback, where a change would resize the card while the observer still runs. A hidden card keeps the
-   * last. Returns false when the layout changed.
-   */
-  measureWidth() {
-    const card = this.renderRoot.querySelector("ha-card");
-    if (!card?.clientWidth) {
-      return true;
+      const room = line.clientWidth - parseFloat(style.paddingInlineStart) - parseFloat(style.paddingInlineEnd);
+      const status = Math.max(...[...line.querySelectorAll(".status-cell > *")].map((text) => text.scrollWidth));
+      const widest = (form) => Math.max(
+        0,
+        ...[...this.renderRoot.querySelectorAll(`.when .${form}`)].map(
+          (time) => time.getBoundingClientRect().width
+        )
+      );
+      const full = widest("full");
+      const left = room - status - full - 2 * GAP_PX;
+      dots = left < SEGMENTS_PX;
+      shortTime = left < DOTS_PX;
+      this.style.setProperty("--pt-when", `${Math.ceil(shortTime ? widest("short") : full)}px`);
     }
-    const style = getComputedStyle(card);
-    const width = card.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0);
-    const widthClass = width <= 170 ? "veryNarrow" : width <= 240 ? "narrow" : "wide";
-    if (widthClass === this.widthClass) return true;
-    this.widthClass = widthClass;
-    return false;
+    if (dots === this.dots && shortTime === this.shortTime) {
+      return false;
+    }
+    this.dots = dots;
+    this.shortTime = shortTime;
+    return true;
   }
   /**
-   * On automatic rows in a sections view, the card takes the whole rows its content needs, or the half rows with
-   * `row_step: half`, so the cards under it stay on the rows, up to the limit of a card that grows up to one. Measured to the end of the list's last child, as the list
-   * grows to whatever height the card is given, however far it is scrolled. What a whole row leaves over goes above the
-   * list, under the title, as its top margin, or without a title the upper half of it, as the list is centred. The
-   * measure leaves it out again each time. A card held to a height that leaves less than a row over its content spreads
-   * that room the same way.
+   * A time against the card's right edge is pulled out by the room its font leaves after its last character, so its last
+   * stroke ends at the edge, as on `departures-card`. Every time is pulled as little as the one that needs least, so the
+   * times stay as wide as one another and the steps beside them end together.
+   */
+  alignEnds() {
+    const context = document.createElement("canvas").getContext("2d");
+    const ends = [...this.renderRoot.querySelectorAll(".when")];
+    const rooms = [];
+    for (const end of ends) {
+      end.style.removeProperty("margin-inline-end");
+      const last = end.querySelector(this.shortTime ? ".short" : ".full")?.lastChild;
+      const text = last?.textContent?.trimEnd() ?? "";
+      if (!context || !(last instanceof Text) || !text) {
+        continue;
+      }
+      const range = document.createRange();
+      range.setStart(last, text.length - 1);
+      range.setEnd(last, text.length);
+      const style = getComputedStyle(end);
+      context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      rooms.push(range.getBoundingClientRect().width - context.measureText(text.slice(-1)).actualBoundingBoxRight);
+    }
+    const room = Math.min(...rooms);
+    if (room > 0 && Number.isFinite(room)) {
+      for (const end of ends) {
+        end.style.marginInlineEnd = `${-room}px`;
+      }
+    }
+  }
+  /**
+   * Following its content in a sections view, the card ends on a whole row, so the cards under it stay on the rows. What
+   * that leaves over goes to a list that scrolls, and otherwise is under the list. Held, by rows or a height, it is that
+   * tall and its list scrolls.
    */
   fillRows() {
     const card = this.renderRoot.querySelector("ha-card");
-    const list = card?.querySelector(".list");
-    const last = card && (list?.lastElementChild ?? card.querySelector(".message"));
-    const limit = fillLimit(this.config ?? {}, this.layout, this.minimumHeight());
-    const held = !limit && Boolean(this.heightStyle());
-    if (!card || !last || !card.clientWidth || !limit && !held) {
-      if (this.filled) {
-        this.filled = 0;
-      }
-      if (this.spare) {
-        this.spare = 0;
-      }
+    const list = card?.querySelector(":scope > .list");
+    if (!card) {
       return;
     }
+    if (this.layout !== "grid" || heightStyle(this.config ?? {}, this.layout) !== "") {
+      card.style.minHeight = "";
+      list?.style.removeProperty("max-height");
+      return;
+    }
+    const box = card.getBoundingClientRect();
     const style = getComputedStyle(card);
-    const scale = drawnScale(card);
-    const content = (last.getBoundingClientRect().bottom - card.getBoundingClientRect().top) / scale + (list?.scrollTop ?? 0) + (parseFloat(style.paddingBottom) || 0) + (parseFloat(style.borderBottomWidth) || 0) - (list ? Math.max(0, parseFloat(getComputedStyle(list).marginTop) || 0) : 0);
-    if (held) {
-      const spare2 = list ? heldSpare(card.getBoundingClientRect().height / scale, content) : 0;
-      if (this.filled) {
-        this.filled = 0;
-      }
-      if (spare2 !== this.spare) {
-        this.spare = spare2;
-      }
+    const foot = px(style.paddingBottom) + px(style.borderBottomWidth);
+    if (!list) {
+      const end = card.lastElementChild?.getBoundingClientRect().bottom ?? box.top;
+      card.style.minHeight = `${wholeRows(end - box.top + foot - SLACK_PX)}px`;
       return;
     }
-    const filled = filledHeight(content, this.config ?? {}, limit);
-    const spare = list ? spareRoom(filled, content) : 0;
-    if (filled !== this.filled) {
-      this.filled = filled;
-    }
-    if (spare !== this.spare) {
-      this.spare = spare;
+    const listBox = list.getBoundingClientRect();
+    const tall = list.scrollHeight > list.clientHeight ? list.scrollHeight : listBox.height;
+    const fill = filledHeights(listBox.top - box.top + foot, tall, listHeight(this.sized()));
+    card.style.minHeight = `${fill.card}px`;
+    if (fill.list === void 0) {
+      list.style.removeProperty("max-height");
+    } else {
+      list.style.maxHeight = `${fill.list}px`;
     }
   }
   shouldUpdate(changed) {
@@ -3522,7 +3489,7 @@ var PackageTrackerCard = class extends i4 {
       return true;
     }
     const previous = changed.get("hass");
-    if (!previous || this.language() !== (previous.locale?.language ?? previous.language ?? browserLanguage())) {
+    if (!previous || previous.locale !== this.hass?.locale || previous.language !== this.hass?.language) {
       return true;
     }
     return entities(this.config.entity).some((id) => previous.states[id] !== this.hass?.states[id]);
@@ -3531,30 +3498,42 @@ var PackageTrackerCard = class extends i4 {
     if (!this.hass || !this.config) {
       return A;
     }
+    const held = heightStyle(this.config, this.layout) !== "";
+    const classes = [
+      held ? "held" : "follows",
+      this.narrow && "narrow",
+      this.config.wrap_text && !held && "wrap",
+      this.dots && "dots",
+      this.shortTime && "short-time"
+    ].filter(Boolean).join(" ");
     if (entities(this.config.entity).length === 0) {
-      return b2`<ha-card style="${this.cardStyle()}"><div class="message">${this.text("common.no_entities")}</div></ha-card>`;
+      return b2`<ha-card class=${classes} style=${this.cardStyle()}>
+                ${this.header([])}
+                <div class="message">${this.text("common.no_entities")}</div>
+            </ha-card>`;
     }
     const missing = missingEntities(this.hass, this.config.entity);
     if (missing.length === entities(this.config.entity).length) {
-      return b2`<ha-card style="${this.cardStyle()}"
-                ><div class="message">${this.text("common.no_entity")} ${missing.join(", ")}</div></ha-card
-            >`;
+      return b2`<ha-card class=${classes} style=${this.cardStyle()}>
+                ${this.header([])}
+                <div class="message">${this.text("common.no_entity")} ${missing.join(", ")}</div>
+            </ha-card>`;
     }
     const packages = this.shown(this.hass, this.config);
     const sensors = sensorsOf(this.hass, this.config.entity);
+    const named = packages.length === 0 && this.config.show_sensors !== false ? sensors : sensors.filter((sensor) => !sensor.available);
     const marked = (this.config.direction ?? "all") === "all";
-    const title = this.config.title;
-    const held = !!this.heightStyle();
     return b2`
-            <ha-card class="${this.config.wrap_text ? "wrap" : ""} ${held ? "held" : ""}" style="${this.cardStyle()}">
-                ${title ? b2`<div class="header" title="${held ? title : A}">${title}</div>` : A}
-                <div class="list">
-                    ${packages.length === 0 ? this.empty(sensors) : b2`${sensors.filter((sensor) => !sensor.available).map((sensor) => this.sensor(sensor))}${c4(
+            <ha-card class=${classes} style=${this.cardStyle()}>
+                ${this.header(this.chosen(this.hass, this.config))}
+                ${named.length ? b2`<div class="sensors">${named.map((sensor) => this.chip(sensor))}</div>` : A}
+                ${packages.length ? b2`<div class="list look-scroll">
+                              ${c4(
       packages,
       (item) => item.shipment_number,
-      (item) => this.shipment(item, marked, held)
-    )}`}
-                </div>
+      (item) => this.shipment(item, marked)
+    )}
+                          </div>` : A}
                 ${this.qrDialog()}
             </ha-card>
         `;
@@ -3566,58 +3545,49 @@ var PackageTrackerCard = class extends i4 {
     if (!this.isConnected) {
       return;
     }
-    const card = this.renderRoot.querySelector("ha-card") ?? void 0;
-    if (card !== this.observed) {
-      if (this.observed) {
-        this.resizes?.unobserve(this.observed);
-      }
-      if (card) {
-        this.resizes?.observe(card);
-      }
-      this.observed = card;
+    const card = this.renderRoot.querySelector("ha-card");
+    if (card) {
+      this.resizes?.observe(card);
     }
     this.measureSoon();
   }
-  heightStyle() {
-    return heightStyle(this.config ?? {}, this.layout, this.minimumHeight());
-  }
-  /**
-   * The card's inline style: the height it is held to, or the rows it fills up to any limit, with their spare room under
-   * the title, or without one the upper half of it, as the list is centred.
-   */
+  /** The card's inline style: the height it is held to, or the most its list takes while it follows its content. */
   cardStyle() {
-    const style = filledStyle(this.config ?? {}, this.layout, this.minimumHeight(), this.filled);
-    const spare = this.config?.title ? this.spare : Math.floor(this.spare / 2);
-    return spare ? [style, `--package-tracker-spare: ${spare}px`].filter(Boolean).join("; ") : style;
+    return heightStyle(this.config ?? {}, this.layout) || `--pt-list: ${listHeight(this.sized())}px`;
   }
   /**
-   * With nothing to list, the card says so and shows each of its sensors as a chip that tells it still answers, so an
-   * empty card can be told apart from a broken one. With `show_sensors` off, only a sensor that doesn't answer gets
-   * one. Held to a height, the icon is bigger and centred with the rest in the room.
+   * The header row: the icon, the title, and at its right how many packages are on their way in each direction the card
+   * lists. A title of only spaces is none.
    */
-  empty(sensors) {
-    const shown = this.config?.show_sensors === false ? sensors.filter((sensor) => !sensor.available) : sensors;
-    return b2`<div class="empty">
-            <ha-icon class="empty-icon" icon="mdi:package-variant-closed-check"></ha-icon>
-            <div class="no-packages">${this.text("common.no_packages")}</div>
-            ${shown.length ? b2`<div class="chips">${shown.map((sensor) => this.chip(sensor))}</div>` : A}
+  header(chosen) {
+    const given = this.config?.title ?? this.text("common.title");
+    const title = given.trim() ? given : "";
+    const icon = this.config?.icon;
+    const direction = this.config?.direction ?? "all";
+    const moving = chosen.filter((item) => !FINISHED.includes(item.status));
+    const incoming = moving.filter((item) => !isOutgoing(item)).length;
+    const outgoing = moving.length - incoming;
+    return b2`<div class="look-header">
+            ${icon ? b2`<span class="look-disc"><ha-icon icon=${icon}></ha-icon></span>` : A}
+            <span class="look-title" title=${title || A}>${title}</span>
+            ${this.config && entities(this.config.entity).length ? b2`<span class="counts">
+                          ${direction === "outgoing" ? A : this.count("mdi:arrow-down", incoming, "common.incoming_moving")}
+                          ${direction === "incoming" ? A : this.count("mdi:arrow-up", outgoing, "common.outgoing_moving")}
+                      </span>` : A}
         </div>`;
+  }
+  count(icon, count, key) {
+    const label = `${this.text(key)} ${count}`;
+    return b2`<span class="pill" title=${label}><ha-icon icon=${icon}></ha-icon>${count}</span>`;
   }
   /** A sensor's short name and how long since it read its packages, with the full line as its tooltip. */
   chip(sensor) {
     const time = !sensor.available ? this.text("common.unavailable") : sensor.checked ? since(sensor.checked, this.language()) ?? this.text("common.just_now") : "";
-    return b2`<span class="chip ${sensor.available ? "" : "down"}" title="${this.sensorLine(sensor)}">
-            <ha-icon icon="${sensor.available ? "mdi:check" : "mdi:alert-circle-outline"}"></ha-icon>
-            <span class="chip-name">${sensor.short}</span>
-            ${time ? b2`<span class="chip-time">${time}</span>` : A}
+    return b2`<span class="pill sensor ${sensor.available ? "" : "down"}" title=${this.sensorLine(sensor)}>
+            <ha-icon icon=${sensor.available ? "mdi:check" : "mdi:alert-circle-outline"}></ha-icon>
+            <span class="sensor-name">${sensor.short}</span>
+            ${time ? b2`<span class="sensor-time">${time}</span>` : A}
         </span>`;
-  }
-  /** A sensor's name, and when it last read its packages, or that it doesn't answer. */
-  sensor(sensor) {
-    return b2`<div class="sensor ${sensor.available ? "" : "down"}">
-            <ha-icon icon="${sensor.available ? "mdi:check-circle-outline" : "mdi:alert-circle-outline"}"></ha-icon>
-            <span>${this.sensorLine(sensor)}</span>
-        </div>`;
   }
   /** A sensor's full name, and when it last read its packages, or that it doesn't answer. */
   sensorLine(sensor) {
@@ -3632,62 +3602,52 @@ var PackageTrackerCard = class extends i4 {
   chosen(hass, config) {
     return withDirection(withStatuses(packagesOf(hass, config.entity), config.statuses), config.direction);
   }
-  shipment(item, marked, held) {
+  shipment(item, marked) {
     const moving = !FINISHED.includes(item.status);
-    const split = held ? !!this.widthClass && this.widthClass !== "wide" : this.splits.has(item.shipment_number);
     const message = this.config?.show_latest_event_message !== false && moving && !!item.latest_event;
     const link = this.config?.tracking_link ?? "row";
     const url = link === "none" ? void 0 : trackingUrl(item);
     const row = link === "row" && !!url;
     const sender = item.origin || item.origin_city;
     const outgoing = isOutgoing(item);
+    const direction = this.text(outgoing ? "direction.outgoing" : "direction.incoming");
     return b2`
             <div
-                class="item status-${item.status} ${row ? "clickable" : ""}"
-                title="${row ? url : ""}"
+                class="pkg status-${item.status} ${row ? "clickable" : ""}"
+                title=${row ? url : A}
                 @click=${() => row && this.openTracking(url)}
             >
-                <div class="line${split ? " split" : ""}" data-number="${item.shipment_number}">
-                    <ha-icon icon="${iconFor(item.status)}"></ha-icon>
-                    <span
-                        class="number ${url && !row ? "link" : ""}"
-                        title="${url && !row ? url : A}"
-                        role="${url ? "link" : A}"
-                        tabindex="${url ? 0 : A}"
-                        @click=${() => !row && this.openTracking(url)}
-                        @keydown=${(event) => activate(event, () => this.openTracking(url))}
-                        >${item.shipment_number}</span
-                    >
-                    ${this.badges(item, marked)}
+                <div class="top">
+                    <ha-icon class="state" icon=${iconFor(item.status)}></ha-icon>
+                    <span class="ids">
+                        <span class="id">
+                            <span
+                                class="number ${url && !row ? "link" : ""}"
+                                title=${item.shipment_number}
+                                role=${url ? "link" : A}
+                                tabindex=${url ? 0 : A}
+                                @click=${() => !row && this.openTracking(url)}
+                                @keydown=${(event) => activate(event, () => this.openTracking(url))}
+                                >${item.shipment_number}</span
+                            >${marked ? b2`<ha-icon
+                                          class="direction"
+                                          icon=${outgoing ? "mdi:arrow-up" : "mdi:arrow-down"}
+                                          title=${direction}
+                                          aria-label=${direction}
+                                      ></ha-icon>` : A}
+                        </span>
+                        ${item.source ? b2`<span class="pill source">${item.source}</span>` : A}
+                    </span>
                 </div>
                 ${this.progress(item)} ${this.details(item)}
-                ${this.row(
-      "mdi:text-box",
-      this.config?.show_latest_event_message,
-      moving,
-      [item.latest_event],
-      message ? this.code(item) : A
-    )}
-                ${this.row("mdi:map-marker", this.config?.show_latest_event_location, moving, [item.latest_event_city])}
-                ${outgoing ? this.row("mdi:account-arrow-right", this.config?.show_origin, true, [item.recipient]) : this.row("mdi:arrow-up-bold-box", this.config?.show_origin, true, [
+                ${this.line("mdi:text-box", this.config?.show_latest_event_message, moving, [item.latest_event], message ? this.code(item) : A)}
+                ${this.line("mdi:map-marker", this.config?.show_latest_event_location, moving, [item.latest_event_city])}
+                ${outgoing ? this.line("mdi:account-arrow-right", this.config?.show_origin, true, [item.recipient]) : this.line("mdi:arrow-up-bold-box", this.config?.show_origin, true, [
       sender,
-      sender && item.shipment_date ? ` (${formatDateTime(item.shipment_date)})` : ""
+      sender && item.shipment_date ? ` (${formatDateTime(item.shipment_date, this.dateStyle())})` : ""
     ])}
                 ${this.destination(item, !message)}
             </div>
-        `;
-  }
-  /** Which way the package goes, when the list shows both ways, and which service it came from. */
-  badges(item, marked) {
-    if (!marked && !item.source) {
-      return A;
-    }
-    const direction = this.text(isOutgoing(item) ? "direction.outgoing" : "direction.incoming");
-    return b2`
-            <span class="badges">
-                ${marked ? b2`<span class="badge direction">${direction}</span>` : A}
-                ${item.source ? b2`<span class="badge source">${item.source}</span>` : A}
-            </span>
         `;
   }
   /** How far the package has got, with its status and when it last moved. */
@@ -3695,22 +3655,30 @@ var PackageTrackerCard = class extends i4 {
     if (this.config?.show_latest_event === false && this.config?.show_progress === false) {
       return A;
     }
-    const percent = (progressOf(item.status) * 100).toFixed(0);
+    const steps = stepsOf(item.status);
+    const status = this.text(`statuses.${item.status}`);
+    const date = item.latest_event_date;
     return b2`
-            <div class="progress-row">
+            <div class="progress">
                 ${this.config?.show_progress === false ? A : b2`<div
-                              class="track"
+                              class="steps"
                               role="progressbar"
-                              aria-label="${this.text(`statuses.${item.status}`)}"
-                              aria-valuenow="${percent}"
+                              aria-label=${status}
+                              aria-valuenow=${steps}
                               aria-valuemin="0"
-                              aria-valuemax="100"
+                              aria-valuemax=${STEP_COUNT}
                           >
-                              <div class="bar" style="width:${percent}%"></div>
+                              ${Array.from({ length: STEP_COUNT }, (_2, step) => b2`<span class=${step < steps ? "done" : ""}></span>`)}
                           </div>`}
                 ${this.config?.show_latest_event === false ? A : b2`<span class="latest">
-                              <span class="status-text">${this.text(`statuses.${item.status}`)}</span>
-                              <span class="when">${formatDateTime(item.latest_event_date)}</span>
+                              <span class="status-cell">
+                                  <span class="status-text" title=${status}>${status}</span>
+                                  ${STATUSES.map((other) => b2`<span aria-hidden="true">${this.text(`statuses.${other}`)}</span>`)}
+                              </span>
+                              <span class="when">
+                                  <span class="full">${formatDateTime(date, this.dateStyle())}</span>
+                                  <span class="short">${formatShort(date, this.dateStyle())}</span>
+                              </span>
                           </span>`}
             </div>
         `;
@@ -3732,14 +3700,8 @@ var PackageTrackerCard = class extends i4 {
     if (!place && !time && code === A) {
       return A;
     }
-    const text = [place, time ? `${label} ${formatDateTime(time)}` : ""].filter(Boolean).join(" \xB7 ");
-    return b2`
-            <div class="row secondary">
-                <ha-icon icon="${item.pickup_point ? "mdi:map-marker-radius" : "mdi:arrow-down-bold-box"}"></ha-icon>
-                <div class="text-content" title="${text}">${text}</div>
-                ${code}
-            </div>
-        `;
+    const text = [place, time ? `${label} ${formatDateTime(time, this.dateStyle())}` : ""].filter(Boolean).join(" \xB7 ");
+    return this.lineOf(item.pickup_point ? "mdi:map-marker-radius" : "mdi:arrow-down-bold-box", text, code);
   }
   /**
    * The code that collects the package, and a button for its QR code when the pickup point scans one. Both
@@ -3761,9 +3723,9 @@ var PackageTrackerCard = class extends i4 {
                 ${shelf ? b2`<span class="shelf">${this.text("common.shelf")} ${shelf}</span>` : A}
                 ${item.pickup_qr ? b2`<button
                               type="button"
-                              class="qr-button"
-                              title="${this.text("common.show_qr")}"
-                              aria-label="${this.text("common.show_qr")}"
+                              class="icon-button qr-button"
+                              title=${this.text("common.show_qr")}
+                              aria-label=${this.text("common.show_qr")}
                               @click=${(event) => this.showQr(event, item)}
                           >
                               <ha-icon icon="mdi:qrcode"></ha-icon>
@@ -3780,11 +3742,11 @@ var PackageTrackerCard = class extends i4 {
     return b2`
             <span
                 class="code ${shown ? "" : "covered"} ${toggles ? "toggles" : ""}"
-                title="${title}"
-                role="${toggles ? "button" : A}"
-                tabindex="${toggles ? 0 : A}"
-                aria-label="${toggles && !shown ? this.text("common.show_code") : A}"
-                aria-pressed="${toggles ? String(shown) : A}"
+                title=${title || A}
+                role=${toggles ? "button" : A}
+                tabindex=${toggles ? 0 : A}
+                aria-label=${toggles && !shown ? this.text("common.show_code") : A}
+                aria-pressed=${toggles ? String(shown) : A}
                 @click=${(event) => this.reveal(event, item)}
                 @keydown=${(event) => activate(event, () => this.reveal(event, item))}
             >
@@ -3827,9 +3789,9 @@ var PackageTrackerCard = class extends i4 {
                         <span id="qr-title" class="qr-title">${item.shipment_number}</span>
                         <button
                             type="button"
-                            class="qr-close"
-                            title="${this.text("common.close")}"
-                            aria-label="${this.text("common.close")}"
+                            class="icon-button qr-close"
+                            title=${this.text("common.close")}
+                            aria-label=${this.text("common.close")}
                             @click=${() => this.closeQr()}
                         >
                             <ha-icon icon="mdi:close"></ha-icon>
@@ -3840,14 +3802,14 @@ var PackageTrackerCard = class extends i4 {
                         viewBox="0 0 ${size} ${size}"
                         shape-rendering="crispEdges"
                         role="img"
-                        aria-label="${this.text("common.qr_code")}"
+                        aria-label=${this.text("common.qr_code")}
                     >
-                        <rect width="${size}" height="${size}" fill="#fff"></rect>
-                        <path d="${path}" fill="#000"></path>
+                        <rect width=${size} height=${size} fill="#fff"></rect>
+                        <path d=${path} fill="#000"></path>
                     </svg>
                     ${item.pickup_code ? b2`<div class="qr-number">${item.pickup_code}</div>` : A}
                     ${place ? b2`<div class="qr-detail">${place}</div>` : A}
-                    ${deadline ? b2`<div class="qr-detail">${this.text("common.pickup_by")} ${formatDateTime(deadline)}</div>` : A}
+                    ${deadline ? b2`<div class="qr-detail">${this.text("common.pickup_by")} ${formatDateTime(deadline, this.dateStyle())}</div>` : A}
                 </div>
             </dialog>
         `;
@@ -3874,30 +3836,24 @@ var PackageTrackerCard = class extends i4 {
       item.weight ? `${this.number(item.weight, 3)} kg` : "",
       item.package_count && item.package_count > 1 ? `${item.package_count} ${this.text("common.parcels")}` : ""
     ].filter(Boolean);
-    if (parts.length === 0) {
-      return A;
-    }
-    const text = parts.join(" \xB7 ");
-    return b2`
-            <div class="row secondary">
-                <ha-icon icon="mdi:weight-kilogram"></ha-icon>
-                <div class="text-content" title="${text}">${text}</div>
-            </div>
-        `;
+    return parts.length ? this.lineOf("mdi:weight-kilogram", parts.join(" \xB7 ")) : A;
   }
   number(value, digits) {
     return new Intl.NumberFormat(this.language(), { maximumFractionDigits: digits }).format(value);
   }
   /** A line of the package, left out when the configuration hides it or there is nothing to write. */
-  row(icon, shown, relevant, parts, extra = A) {
+  line(icon, shown, relevant, parts, extra = A) {
     const text = parts.filter((part) => part !== null && part !== void 0 && part !== "").join("");
     if (shown === false || !relevant || text === "") {
       return A;
     }
+    return this.lineOf(icon, text, extra);
+  }
+  lineOf(icon, text, extra = A) {
     return b2`
-            <div class="row secondary">
-                <ha-icon icon="${icon}"></ha-icon>
-                <div class="text-content" title="${text}">${text}</div>
+            <div class="line">
+                <ha-icon icon=${icon}></ha-icon>
+                <span class="text" title=${text}>${text}</span>
                 ${extra}
             </div>
         `;
@@ -3910,15 +3866,23 @@ var PackageTrackerCard = class extends i4 {
   text(key) {
     return translate(this.language(), key);
   }
+  /** "system" follows the browser's own locale, as Home Assistant itself does, not the language Home Assistant is in. */
+  dateStyle() {
+    const format = this.hass?.locale?.time_format;
+    const hour12 = format === "12" ? true : format === "24" ? false : format === "system" ? new Intl.DateTimeFormat(void 0, { hour: "numeric" }).resolvedOptions().hour12 : void 0;
+    return { language: this.language(), hour12 };
+  }
   language() {
     return this.hass?.locale?.language ?? this.hass?.language ?? browserLanguage();
   }
   static get styles() {
     return [
+      lookHeader,
+      lookScroll,
+      fadeStyles,
       i`
-                /* The header stays put and the packages scroll under it, so a card given a
-               height, by its options or by the rows of a sections view, never spills its text outside.
-               The card is the container its layout measures, so it follows its own width wherever it is. */
+                /* The header stays put and the packages scroll under it, so a card held to a height never spills its text
+                   outside. The card is the container its layout measures, so it follows its own width wherever it is. */
                 ha-card {
                     /* ha-card's own transition covers every property, so a change in the rows filled would animate. */
                     transition: none;
@@ -3926,400 +3890,447 @@ var PackageTrackerCard = class extends i4 {
                     flex-direction: column;
                     box-sizing: border-box;
                     overflow: hidden;
-                    padding: 12px;
+                    padding: 16px;
                     container-type: inline-size;
+                    /* How far a row reaches past its text. Its hover stops 2 px short of that. */
+                    --pt-tint: 6px;
                 }
 
-                .header {
+                /* Under 400 px the card's padding is 12 px. The scrollbar is in its middle, which leaves a row 4 px past its text. */
+                ha-card.narrow {
+                    padding: 12px;
+                    --look-pad: 12px;
+                    --pt-tint: 4px;
+                }
+
+                /* Without a title the counts keep to the right of the row. */
+                .look-title:empty {
+                    visibility: hidden;
+                }
+
+                .counts {
                     flex: none;
-                    font-size: var(--ha-card-header-font-size, 24px);
-                    line-height: 1.2;
-                    padding: 4px 4px 12px 4px;
-                }
-
-                .held .header {
-                    white-space: nowrap;
-                    overflow: hidden;
-                    text-overflow: ellipsis;
-                }
-
-                /* The room left over, when there is any, goes above the list, under the title, or half of it without one. */
-                .list {
-                    margin-top: var(--package-tracker-spare, 0px);
-                    flex: 1 1 auto;
-                    min-height: 0;
-                    overflow-y: auto;
-                    scrollbar-width: thin;
-                    display: flex;
-                    flex-direction: column;
-                    gap: 10px;
-                }
-
-                .empty {
-                    display: flex;
-                    flex-direction: column;
-                    align-items: center;
-                    justify-content: center;
-                    gap: 4px;
-                    text-align: center;
-                }
-
-                .held .empty {
-                    flex: 1 0 auto;
-                }
-
-                .empty-icon {
-                    --mdc-icon-size: 32px;
-                    color: var(--secondary-text-color);
-                    opacity: 0.5;
-                }
-
-                .held .empty-icon {
-                    --mdc-icon-size: 48px;
-                }
-
-                .empty .no-packages {
-                    color: var(--primary-text-color);
-                    font-weight: 500;
-                }
-
-                .chips {
-                    display: flex;
-                    flex-wrap: wrap;
-                    justify-content: center;
+                    display: inline-flex;
                     gap: 6px;
-                    max-width: 100%;
-                    margin-top: 2px;
                 }
 
-                .chip {
+                /* A pill that only shows something: a count, a service, a sensor. */
+                .pill {
+                    box-sizing: border-box;
                     display: inline-flex;
                     align-items: center;
-                    gap: 4px;
+                    gap: 3px;
                     min-width: 0;
                     max-width: 100%;
-                    padding: 3px 9px 3px 6px;
-                    border: 1px solid var(--divider-color);
+                    padding: 0 8px;
                     border-radius: 999px;
-                    background: color-mix(in srgb, var(--secondary-text-color) 8%, transparent);
                     font-size: 12px;
-                    line-height: 16px;
+                    line-height: 18px;
+                    white-space: nowrap;
                     color: var(--secondary-text-color);
+                    background: color-mix(in srgb, var(--secondary-text-color) 12%, transparent);
                 }
 
-                /* As a block, the icon sits on a line of text and its glyph drops to the baseline. */
-                .chip ha-icon {
+                .pill ha-icon {
                     --mdc-icon-size: 14px;
                     display: flex;
                     flex: none;
                 }
 
-                .chip-name {
+                .pill.down {
+                    color: var(--warning-color, #ffa600);
+                    background: color-mix(in srgb, var(--warning-color, #ffa600) 15%, transparent);
+                }
+
+                .sensor-name {
+                    min-width: 0;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                }
+
+                .sensor-time {
+                    flex: none;
+                }
+
+                .sensor-time::before {
+                    content: "· ";
+                }
+
+                .sensors {
+                    flex: none;
+                    display: flex;
+                    flex-wrap: wrap;
+                    gap: 6px;
+                    margin-top: 8px;
+                }
+
+                .message {
+                    flex: none;
+                    margin-top: 8px;
+                    font-size: 13px;
+                    line-height: 20px;
+                    color: var(--secondary-text-color);
+                }
+
+                /* A row reaches past its text at both ends, for its hover: the list makes room for it at its start, and at its
+                   end it is the room the scrollbar leaves. */
+                .list {
+                    flex: 1 1 auto;
+                    min-height: 0;
+                    margin-top: 4px;
+                    margin-inline-start: calc(-1 * var(--pt-tint));
+                    padding-inline-start: var(--pt-tint);
+                }
+
+                /* The scrollbar starts and ends where the packages' text does, not in the padding of the first and last rows. */
+                .list::-webkit-scrollbar-track {
+                    margin-block: 12px;
+                }
+
+                /* Following its content, the list is as tall as its packages, up to the height the config gives it. */
+                .follows > .list {
+                    flex: 0 1 auto;
+                    max-height: var(--pt-list);
+                }
+
+                /*
+                 * A package. Its padding keeps the hover disc of a button on its last line clear of the lit area's edges.
+                 */
+                .pkg {
+                    position: relative;
+                    display: flex;
+                    flex-direction: column;
+                    gap: 4px;
+                    margin: 0 calc(-1 * var(--pt-tint));
+                    padding: 12px var(--pt-tint);
+                    color: var(--primary-text-color);
+                    isolation: isolate;
+                }
+
+                /* A rule above each package but the first, as wide as its text. */
+                .pkg + .pkg::before {
+                    content: "";
+                    position: absolute;
+                    top: 0;
+                    left: var(--pt-tint);
+                    right: var(--pt-tint);
+                    border-top: 1px solid var(--divider-color);
+                }
+
+                /*
+                 * What lights on hover is drawn inside the row. It reaches 4 px past the text at its start, and at its end
+                 * stops 2 px short of the row, so it stays off the scrollbar. It is 2 px off the rules above and under it.
+                 */
+                .pkg::after {
+                    content: "";
+                    position: absolute;
+                    inset: 3px 2px 2px calc(var(--pt-tint) - 4px);
+                    z-index: -1;
+                    border-radius: 8px;
+                }
+
+                .pkg.clickable {
+                    cursor: pointer;
+                }
+
+                @media (hover: hover) {
+                    .pkg.clickable:hover::after {
+                        background: color-mix(in srgb, var(--secondary-text-color) 12%, transparent);
+                    }
+                }
+
+                /* The status icon and the number, with the service's pill at the end. */
+                .top {
+                    display: flex;
+                    align-items: center;
+                    gap: 8px;
+                    min-width: 0;
+                }
+
+                .state {
+                    --mdc-icon-size: 20px;
+                    display: flex;
+                    flex: none;
+                }
+
+                /* The number keeps to one line, cut short with its whole text as its tooltip, with its arrow and the service's
+                   pill beside it, so a package's first line is one line at any width. */
+                .ids {
+                    flex: 1 1 auto;
+                    min-width: 0;
+                    display: flex;
+                    align-items: center;
+                    gap: 8px;
+                }
+
+                .ids .source {
+                    flex: none;
+                    margin-inline-start: auto;
+                }
+
+                .id {
+                    flex: 0 1 auto;
+                    min-width: 0;
+                    display: flex;
+                    align-items: center;
+                    font-weight: 600;
+                    line-height: 20px;
+                }
+
+                .number {
+                    min-width: 0;
                     overflow: hidden;
                     text-overflow: ellipsis;
                     white-space: nowrap;
                 }
 
-                .chip-time {
-                    flex: none;
-                    opacity: 0.75;
-                    white-space: nowrap;
-                }
-
-                .chip.down {
-                    border-color: color-mix(in srgb, var(--warning-color, #ffa600) 35%, transparent);
-                    background: color-mix(in srgb, var(--warning-color, #ffa600) 8%, transparent);
-                    color: var(--warning-color, #ffa600);
-                }
-
-                .chip.down .chip-time {
-                    opacity: 1;
-                }
-
-                .sensor {
-                    display: flex;
-                    align-items: center;
-                    gap: 6px;
-                    min-width: 0;
-                    font-size: 12px;
-                    line-height: 16px;
-                    color: var(--secondary-text-color);
-                    overflow-wrap: anywhere;
-                }
-
-                .sensor ha-icon {
+                .direction {
                     --mdc-icon-size: 16px;
                     flex: none;
-                }
-
-                .sensor.down {
-                    color: var(--warning-color, #ffa600);
-                }
-
-                .no-packages,
-                .message {
+                    display: flex;
+                    margin-inline-start: 4px;
                     color: var(--secondary-text-color);
-                    padding: 4px;
-                }
-
-                .item {
-                    border-radius: 8px;
-                    padding: 6px;
-                    background: var(--secondary-background-color, transparent);
-                }
-
-                .item.clickable {
-                    cursor: pointer;
-                }
-
-                .item.clickable:hover {
-                    background: var(--divider-color, var(--secondary-background-color));
-                }
-
-                /* The bar's track and the badges' borders are the hover's colour, so on a hovered package they take the resting one. */
-                .item.clickable:hover .track {
-                    background: var(--secondary-background-color, #f5f5f5);
-                }
-
-                .item.clickable:hover .badge {
-                    border-color: var(--secondary-background-color, var(--secondary-text-color));
                 }
 
                 .number.link {
                     cursor: pointer;
                 }
 
-                .number.link:hover {
-                    text-decoration: underline;
+                @media (hover: hover) {
+                    .number.link:hover {
+                        text-decoration: underline;
+                    }
                 }
 
-                /* Reached by keyboard, the number and the code show where the focus is, inside their edges so the scrolling list
-               doesn't clip it. */
                 .number:focus-visible,
                 .code:focus-visible,
-                .qr-button:focus-visible {
+                .icon-button:focus-visible {
                     outline: 2px solid var(--primary-color);
-                    outline-offset: -2px;
+                    outline-offset: 1px;
+                    border-radius: 4px;
                 }
 
-                /* The row gap is the split line's, so the line measures the same split or not. */
-                .line {
-                    display: flex;
-                    align-items: center;
-                    gap: 2px 6px;
-                    min-width: 0;
+                .icon-button:focus-visible {
+                    border-radius: 50%;
                 }
 
-                /* The number is never cut short, and gives way last: the badges beside it take only what the whole number leaves
-               them, going one above the other as that runs out, and when even then the number would break, they go under
-               it, as measured. A held card keeps them beside it past 240 px of content, and there the number wraps. */
-                .number {
-                    flex: 0 1 auto;
-                    min-width: 0;
-                    font-weight: 600;
-                    overflow-wrap: anywhere;
-                }
-
-                /* Which way the package goes and which service it came from, small and out of the way. */
-                /* Side by side while the line has room for them and the whole number, one above the other when it hasn't, as
-               the room runs out, and on a line of their own below when even that isn't enough. Growing from nothing, they
-               leave the number its whole width while their widest badge fits beside it, and never shrink below that. */
-                .badges {
-                    flex: 1 0 0;
-                    min-width: min-content;
-                    display: flex;
-                    flex-wrap: wrap;
-                    justify-content: flex-end;
-                    gap: 2px 4px;
-                }
-
-                /* The badges on a line of their own under the number when they don't fit beside it, as measured, and on a held
-               card up to 240 px of content (266 px of card), and the number takes the whole width beside its icon. */
-                .line.split {
-                    flex-wrap: wrap;
-                }
-
-                .line.split .number {
-                    flex: 1 1 0;
-                }
-
-                .line.split .badges {
-                    flex: 1 1 100%;
-                    min-width: 0;
-                }
-
-                /* Measuring: the number at its longest word, never broken inside one, and the badges at their narrowest, then
-               the number whole on one line. */
-                ha-card.measuring .line :is(.number, .badges) {
-                    flex: none;
-                    width: min-content;
-                    overflow-wrap: normal;
-                }
-
-                ha-card.measuring-whole .line .number {
-                    flex: none;
-                    width: max-content;
-                }
-
-                .badge {
-                    font-size: 11px;
+                .status-0 .number {
                     color: var(--secondary-text-color);
-                    border: 1px solid var(--divider-color, var(--secondary-text-color));
-                    border-radius: 999px;
-                    padding: 0 6px;
                 }
 
-                /* The bar keeps the height of a row of text, so hiding the status doesn't
-               change how tall a package is, and it lines up with the icons above and below. */
-                /* The bar takes the room the status and its time leave it, and gets a line of its own when that would make it
-               shorter than it can be read at, whatever the card's width or the status. The status and its time then
-               spread over the next line, the time at its end. */
-                .progress-row {
+                /* One line at any width: the steps, the status in a column as wide as the longest, and the time at the end. */
+                .progress {
                     display: flex;
-                    flex-wrap: wrap;
                     align-items: center;
-                    gap: 6px 8px;
+                    gap: 8px;
                     min-height: 18px;
-                    margin: 4px 0 2px 0;
-                    padding: 0 2px;
+                    padding-inline-start: 28px;
                 }
 
-                .track {
-                    flex: 1000 1 120px;
+                /* Six segments that fill what the status and its time leave, or on a narrow card six dots. */
+                .steps {
+                    flex: 1000 1 100px;
+                    min-width: 0;
+                    display: flex;
+                    align-items: center;
+                    gap: 2px;
+                    height: 8px;
+                }
+
+                .steps span {
+                    flex: 1 1 0;
                     height: 4px;
                     border-radius: 2px;
-                    background: var(--divider-color, #ddd);
-                    overflow: hidden;
+                    background: color-mix(in srgb, var(--secondary-text-color) 22%, transparent);
+                    transition: background-color 0.6s ease-out;
                 }
 
-                .bar {
-                    height: 100%;
-                    border-radius: 2px;
+                .steps .done {
                     background: currentColor;
                 }
 
-                /* On a line of its own the status and its time may still not fit side by side, such as a long status on the
-               narrowest card: then the time goes under the status. */
+                .dots .steps {
+                    flex: none;
+                    gap: 4px;
+                }
+
+                .dots .steps span {
+                    flex: none;
+                    width: 6px;
+                    height: 6px;
+                    border-radius: 50%;
+                }
+
                 .latest {
                     flex: 1 1 auto;
                     min-width: 0;
                     display: flex;
-                    flex-wrap: wrap;
-                    align-items: center;
-                    gap: 6px 8px;
-                }
-
-                .latest .when {
-                    margin-inline-start: auto;
-                }
-
-                /* A status is a phrase, so on the narrowest card it wraps between its words rather than running past the edge. */
-                .status-text {
-                    flex: 0 1 auto;
-                    min-width: 0;
-                    font-size: 12px;
-                    line-height: 1;
-                    font-weight: 600;
-                }
-
-                .when {
-                    flex: 0 0 auto;
-                    font-size: 12px;
-                    line-height: 1;
-                    color: var(--secondary-text-color);
-                }
-
-                /* Rows align to their first line, so the icon stays beside the start of a wrapped text. */
-                .row {
-                    display: flex;
-                    align-items: flex-start;
-                    gap: 4px;
-                    min-width: 0;
-                }
-
-                .row.secondary {
-                    color: var(--secondary-text-color);
+                    align-items: baseline;
+                    justify-content: space-between;
+                    gap: 8px;
                     font-size: 12px;
                     line-height: 16px;
                 }
 
-                /* The icon is a box of its own, so its middle lines up with the middle of the text. */
-                .row.secondary ha-icon {
-                    --mdc-icon-size: 16px;
-                    flex: 0 0 auto;
-                    width: 16px;
-                    height: 16px;
-                    display: flex;
-                    align-items: center;
-                    justify-content: center;
+                /* Every status of the language in one cell, all but the package's own hidden, so the cell is as wide as the
+                   longest and the statuses start together. It gives way only when nothing else can. */
+                .status-cell {
+                    flex: 0 1 auto;
+                    min-width: 0;
+                    display: inline-grid;
                 }
 
-                /* The code and its QR button sit at the end of the pickup line, the code covered until it is asked for. */
+                .status-cell > * {
+                    grid-area: 1 / 1;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                    white-space: nowrap;
+                    font-weight: 600;
+                }
+
+                .status-cell > [aria-hidden] {
+                    visibility: hidden;
+                }
+
+                /* The full time, or on a narrow card the short one. The other stays measurable, out of the way. */
+                .when {
+                    position: relative;
+                    flex: none;
+                    min-width: var(--pt-when, auto);
+                    text-align: end;
+                    color: var(--secondary-text-color);
+                    font-variant-numeric: tabular-nums;
+                    white-space: nowrap;
+                }
+
+                .when .short,
+                .short-time .when .full {
+                    position: absolute;
+                    inset-inline-end: 0;
+                    visibility: hidden;
+                }
+
+                .short-time .when .short {
+                    position: static;
+                    visibility: visible;
+                }
+
+                /* A line of the package: a 16 px icon in the column of the status icon, and the text beside it. */
+                .line {
+                    display: flex;
+                    align-items: flex-start;
+                    gap: 8px;
+                    min-width: 0;
+                    font-size: 12px;
+                    line-height: 16px;
+                    color: var(--secondary-text-color);
+                }
+
+                .line > ha-icon {
+                    --mdc-icon-size: 16px;
+                    flex: none;
+                    display: flex;
+                    justify-content: center;
+                    width: 20px;
+                }
+
+                .line .text {
+                    flex: 1 1 auto;
+                    min-width: 0;
+                    color: var(--primary-text-color);
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                    white-space: nowrap;
+                }
+
+                .wrap .line .text {
+                    white-space: normal;
+                    overflow-wrap: anywhere;
+                }
+
+                /* The code and its QR button sit at the end of the line, the code covered until it is asked for. */
                 .pickup {
-                    margin-inline-start: auto;
-                    flex: 0 0 auto;
+                    flex: none;
                     display: inline-flex;
                     align-items: center;
                     gap: 6px;
+                    margin-inline-start: auto;
                 }
 
                 .shelf {
                     white-space: nowrap;
+                    color: var(--primary-text-color);
                 }
 
                 .code {
-                    cursor: default;
                     display: inline-flex;
                     align-items: center;
                     gap: 2px;
+                    color: var(--primary-text-color);
                     font-variant-numeric: tabular-nums;
                     letter-spacing: 0.02em;
+                    white-space: nowrap;
                 }
 
                 .code ha-icon {
                     --mdc-icon-size: 14px;
-                    width: 14px;
-                    height: 14px;
+                    display: flex;
                 }
 
-                /* A code that covers again when clicked shows it can be clicked, one shown always doesn't. */
+                .code.covered {
+                    color: var(--secondary-text-color);
+                }
+
                 .code.toggles {
                     cursor: pointer;
                 }
 
-                .code.covered {
-                    opacity: 0.7;
+                @media (hover: hover) {
+                    .code.toggles:hover {
+                        color: var(--primary-text-color);
+                    }
                 }
 
-                .code.covered:hover {
-                    opacity: 1;
-                }
-
-                /* A bit taller than the line, without making it taller, so it is easier to hit. */
-                .qr-button {
+                .icon-button {
+                    flex: none;
                     display: inline-flex;
                     align-items: center;
                     justify-content: center;
-                    width: 28px;
-                    height: 20px;
-                    margin: -2px 0;
+                    width: 32px;
+                    height: 32px;
                     padding: 0;
-                    /* Not the divider colour, which is also the highlight of a package under the pointer. */
-                    border: 1px solid var(--secondary-text-color, currentColor);
-                    border-radius: 4px;
+                    border: 0;
+                    border-radius: 50%;
                     background: none;
-                    color: var(--primary-text-color);
+                    color: var(--secondary-text-color);
                     cursor: pointer;
+                    --mdc-icon-size: 20px;
                 }
 
-                .qr-button:hover {
-                    background: var(--secondary-background-color, transparent);
+                .icon-button ha-icon {
+                    display: flex;
                 }
 
-                .qr-button ha-icon {
-                    --mdc-icon-size: 14px;
-                    width: 14px;
-                    height: 14px;
+                /*
+                 * The QR button stands 2 px out of the line's end and reaches over the lines around it, so the line keeps
+                 * its 16 px. On a row that lights, its hover is the smaller disc on the stronger tint.
+                 */
+                .qr-button {
+                    margin: -8px -2px -8px 0;
+                    background-clip: content-box;
+                    padding: 2px;
+                }
+
+                @media (hover: hover) {
+                    .qr-button:hover {
+                        color: var(--primary-text-color);
+                        background-color: color-mix(in srgb, var(--primary-text-color) 24%, transparent);
+                    }
+
+                    .qr-close:hover {
+                        color: var(--primary-text-color);
+                        background-color: color-mix(in srgb, var(--primary-text-color) 12%, transparent);
+                    }
                 }
 
                 dialog.qr {
@@ -4352,8 +4363,8 @@ var PackageTrackerCard = class extends i4 {
                     display: flex;
                     align-items: center;
                     justify-content: center;
-                    min-height: 44px;
-                    padding: 0 44px;
+                    min-height: 40px;
+                    padding: 0 40px;
                     margin-bottom: 12px;
                 }
 
@@ -4368,21 +4379,8 @@ var PackageTrackerCard = class extends i4 {
                     position: absolute;
                     top: 0;
                     right: -12px;
-                    display: flex;
-                    align-items: center;
-                    justify-content: center;
-                    width: 44px;
-                    height: 44px;
-                    padding: 0;
-                    border: 0;
-                    border-radius: 50%;
-                    background: none;
-                    color: inherit;
-                    cursor: pointer;
-                }
-
-                .qr-close:hover {
-                    background: var(--divider-color, transparent);
+                    width: 40px;
+                    height: 40px;
                 }
 
                 /* White around the code whatever the theme, as scanners need it. */
@@ -4411,57 +4409,44 @@ var PackageTrackerCard = class extends i4 {
                     text-align: center;
                 }
 
-                /* Long texts are cut short, or wrap in full with wrap_text. */
-                .text-content {
-                    min-width: 0;
-                    white-space: nowrap;
-                    overflow: hidden;
-                    text-overflow: ellipsis;
-                }
-
-                .wrap .text-content {
-                    white-space: normal;
-                    overflow-wrap: anywhere;
-                }
-
                 /* The status colours the icon, the bar and the status text of a package. */
-                .item {
-                    color: var(--primary-text-color);
+                .status-1 .state,
+                .status-2 .state,
+                .status-1 .progress,
+                .status-2 .progress {
+                    color: var(--info-color, #039be5);
                 }
 
-                .status-1,
-                .status-2 {
-                    color: var(--info-color, cornflowerblue);
-                }
-
-                .status-3,
-                .status-4 {
+                .status-3 .state,
+                .status-4 .state,
+                .status-3 .progress,
+                .status-4 .progress {
                     color: var(--state-icon-color, #44739e);
                 }
 
-                .status-5 {
+                .status-5 .state,
+                .status-5 .progress {
                     color: var(--success-color, #43a047);
                 }
 
-                .status-0 {
+                .status-0 .state,
+                .status-0 .progress {
                     color: var(--secondary-text-color);
                 }
 
-                .status-6,
-                .status-7 {
+                .status-6 .state,
+                .status-7 .state,
+                .status-6 .progress,
+                .status-7 .progress {
                     color: var(--error-color, #db4437);
                 }
 
-                .item .number,
-                .item .text-content {
-                    color: var(--primary-text-color);
+                @media (prefers-reduced-motion: reduce) {
+                    .steps span {
+                        transition: none;
+                    }
                 }
-
-                .status-0 .number {
-                    color: var(--secondary-text-color);
-                }
-            `,
-      fadeStyles
+            `
     ];
   }
 };
@@ -4482,16 +4467,13 @@ __decorateClass([
 ], PackageTrackerCard.prototype, "qr", 2);
 __decorateClass([
   r5()
-], PackageTrackerCard.prototype, "filled", 2);
+], PackageTrackerCard.prototype, "narrow", 2);
 __decorateClass([
   r5()
-], PackageTrackerCard.prototype, "spare", 2);
+], PackageTrackerCard.prototype, "dots", 2);
 __decorateClass([
   r5()
-], PackageTrackerCard.prototype, "widthClass", 2);
-__decorateClass([
-  r5()
-], PackageTrackerCard.prototype, "splits", 2);
+], PackageTrackerCard.prototype, "shortTime", 2);
 PackageTrackerCard = __decorateClass([
   t3("package-tracker-card")
 ], PackageTrackerCard);

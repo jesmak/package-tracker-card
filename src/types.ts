@@ -1,6 +1,5 @@
-import type { ScrollIndicatorConfig } from "./fade";
 import type { LovelaceCardConfig } from "./hass";
-import type { RowStepConfig } from "./rows";
+import type { SizeConfig } from "./list-size";
 
 /** `hidden` never shows the code, `always` shows it, `toggle` reveals it when clicked. */
 export type PickupCode = "hidden" | "always" | "toggle";
@@ -11,12 +10,16 @@ export type TrackingLink = "row" | "number" | "none";
 /** Every package, only those coming to the user, or only those the user sent. */
 export type Direction = "all" | "incoming" | "outgoing";
 
-export interface PackageTrackerCardConfig extends LovelaceCardConfig, RowStepConfig, ScrollIndicatorConfig {
+export interface PackageTrackerCardConfig extends LovelaceCardConfig, SizeConfig {
     /** One sensor of a tracking integration, or several whose packages are shown together. */
     entity: string | string[];
     /** Shown at the top of the card. `name`, as older versions documented it, is read as the title. */
     title?: string;
     name?: string;
+    /** An icon in a disc before the title. */
+    icon?: string;
+    /** Hides the list's scrollbar. The list still fades at the edge where it runs on. */
+    hide_scrollbar?: boolean;
     /** Only packages with these statuses are listed. Left out or empty, every status is. */
     statuses?: number[];
     /** Which way the packages listed go. Left out, both ways. */

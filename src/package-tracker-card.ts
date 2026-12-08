@@ -12,22 +12,35 @@ import type { CSSResultGroup, PropertyValues, TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
 
-import { AT_PICKUP_POINT, CARD_VERSION, DEFAULT_SCROLL_INDICATOR, FINISHED, STATUSES } from "./const";
+import { AT_PICKUP_POINT, CARD_VERSION, DEFAULT_LIST_ROWS, FINISHED, STATUSES, STEP_COUNT } from "./const";
 import { trackingEntities, withTitle } from "./editor";
-import { ScrollFade, fadeStyles, scrollIndicator, validScrollIndicator } from "./fade";
+import { ScrollFade, fadeStyles } from "./fade";
 import type { HomeAssistant } from "./hass";
-import { gridMinRows, heightCardSize, heightStyle, validHeight } from "./height";
-import { drawnScale, fillLimit, filledHeight, filledStyle, heldSpare, spareRoom, validRowStep } from "./rows";
+import {
+    cardSize,
+    filledHeights,
+    gridRows,
+    heightStyle,
+    listHeight,
+    removedOptions,
+    rowsHeight,
+    validHeight,
+    validListRows,
+    validRows,
+    wholeRows,
+} from "./list-size";
+import { lookHeader, lookScroll, markBar } from "./look";
 import { browserLanguage, translate } from "./localize/localize";
 import {
     ago,
     entities,
     formatDateTime,
+    formatShort,
     iconFor,
     isOutgoing,
     missingEntities,
     packagesOf,
-    progressOf,
+    stepsOf,
     type Sensor,
     sensorsOf,
     since,
@@ -37,6 +50,7 @@ import {
     withinLimits,
     withStatuses,
 } from "./packages";
+import type { DateStyle } from "./packages";
 import { qrPath } from "./qr";
 import type { PackageTrackerCardConfig, PickupPoint, Shipment } from "./types";
 
@@ -55,49 +69,25 @@ interface CardRegistration {
 }
 
 /**
- * The parts of a held card's least height, in pixels, measured live with a 21-character number and the longest status
- * in either language. A card's border and padding, the title on one line, a package's padding, the margins around its
- * progress line, and each line under it.
+ * The least rows the card can be held to: its header and the first package's number, bar and two of its lines, at the
+ * narrowest its columns give, with the rest scrolling under them.
  */
-const CARD_EDGES = 26;
-const TITLE = 41;
-const ITEM_PADDING = 12;
-const PROGRESS_MARGIN = 6;
-const LINE = 16;
+const MIN_ROWS = 3;
 
-/**
- * The number's line and the progress line by the width of the card's content: wider than 240 px, up to 240 px (the
- * badges on a line of their own under the number, the bar on a line of its own above the status) and up to 170 px (the
- * number on three lines, the badges one above the other and the status on two lines). The badges stack below 152 px
- * with Matkahuolto's, and the rest leaves room for a longer service's name. A card that lists one way has only the
- * service's badge.
- */
-const HELD_MINIMUM = {
-    wide: { line: 32, lineOneBadge: 32, progress: 22, status: 18, bar: 18 },
-    narrow: { line: 49, lineOneBadge: 49, progress: 40, status: 30, bar: 18 },
-    veryNarrow: { line: 82, lineOneBadge: 65, progress: 52, status: 42, bar: 18 },
-};
-type WidthClass = keyof typeof HELD_MINIMUM;
+/** Under this width of card its padding is 12 px, as the look's. */
+const NARROW_PX = 400;
 
-/**
- * Room for a measure read in fractions of a pixel, so a text exactly as wide as its room still fits, and a width
- * unscaled with floating-point noise counts as the whole pixels it is. Smaller than the 1/64 px a browser lays out in.
- */
+/** The progress line's steps are segments while they get this much, and dots below it. */
+const SEGMENTS_PX = 100;
+
+/** The six dots and the gaps between them, and the gap between the parts of the progress line. */
+const DOTS_PX = 56;
+const GAP_PX = 8;
+
+/** Room for a measure read in fractions of a pixel, smaller than the 1/64 px a browser lays out in. */
 const SLACK_PX = 0.01;
 
-/** An element's height laid out at a width of the layout's pixels, its own width and flex left as they were after. */
-function heightAt(element: HTMLElement, width: number): number {
-    element.style.flex = "none";
-    element.style.width = `${width}px`;
-    const height = px(getComputedStyle(element).height);
-    element.style.flex = "";
-    element.style.width = "";
-    return height;
-}
-
-function px(value: string | undefined): number {
-    return Number.parseFloat(value ?? "") || 0;
-}
+const px = (value: string | undefined) => Number.parseFloat(value ?? "") || 0;
 
 const registry = window as unknown as { customCards?: CardRegistration[] };
 registry.customCards = registry.customCards ?? [];
@@ -119,31 +109,28 @@ export class PackageTrackerCard extends LitElement {
     @state() private revealed = new Set<string>();
     /** The package whose QR code is open. */
     @state() private qr?: Shipment;
-    /** On automatic rows in a sections view, the height that ends the card on a whole row; 0 when it isn't set. */
-    @state() private filled = 0;
+    /** Under 400 px of card, which gives it the look's narrower padding. */
+    @state() private narrow = false;
+
     /**
-     * The room a whole row leaves over, or a held card's when it is less than a row, put under the title rather than
-     * under the list, or split above and below it without a title.
+     * How the progress line fits its width, measured: its steps are dots rather than segments that fill the line, and its
+     * time is short.
      */
-    @state() private spare = 0;
-    /** The layout the card's measured width gives it, as a held card's lines switch; unknown before it is measured. */
-    @state() private widthClass?: WidthClass;
-    /** As last measured, the packages whose badges go on a line of their own under the number, by shipment number. */
-    @state() private splits = new Set<string>();
+    @state() private dots = false;
+
+    @state() private shortTime = false;
     private frame?: number;
     private readonly resizes = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(() => this.measureSoon());
-    /** The ha-card the observer follows. The host is inline, so its own box never changes size for an observer. */
-    private observed?: Element;
     /** Keeps the times of the sensors' checks current between their updates. */
     private clock?: ReturnType<typeof setInterval>;
 
     constructor() {
         super();
-        // Fades the list's edges while the card is held to a height, through the card's own lifecycle.
+        // Fades the edges of the list where it scrolls, through the card's own lifecycle.
         new ScrollFade(
             this,
-            () => (this.heightStyle() ? this.renderRoot.querySelectorAll<HTMLElement>(".list") : []),
-            () => scrollIndicator(this.config ?? {}, DEFAULT_SCROLL_INDICATOR),
+            () => this.renderRoot.querySelectorAll<HTMLElement>(".list"),
+            () => (this.config?.hide_scrollbar ? "fade" : "both"),
         );
     }
 
@@ -171,87 +158,46 @@ export class PackageTrackerCard extends LitElement {
         const badLink = config?.tracking_link != null && !["row", "number", "none"].includes(config.tracking_link);
         const badDirection = config?.direction != null && !["all", "incoming", "outgoing"].includes(config.direction);
         const badCode = config?.pickup_code != null && !["hidden", "always", "toggle"].includes(config.pickup_code);
-        if (noEntity || badCount || badStatuses || badLink || badDirection || badCode) {
+        // A quoted "false" would otherwise count as set, and a number as a title or an icon would fail later.
+        const badTypes =
+            (config?.hide_scrollbar != null && typeof config.hide_scrollbar !== "boolean") ||
+            (config?.title != null && typeof config.title !== "string") ||
+            (config?.icon != null && typeof config.icon !== "string");
+        if (noEntity || badCount || badStatuses || badLink || badDirection || badCode || badTypes) {
             throw new Error(translate(browserLanguage(), "common.invalid_configuration"));
         }
-        if (!validHeight(config)) {
-            throw new Error(translate(browserLanguage(), "common.invalid_height"));
+        const removed = removedOptions(config);
+        if (removed.length > 0) {
+            throw new Error(translate(browserLanguage(), "common.removed_options").replace("{options}", removed.join(", ")));
         }
-        if (!validRowStep(config)) {
-            throw new Error(translate(browserLanguage(), "common.invalid_row_step"));
+        if (!validRows(config, MIN_ROWS)) {
+            throw new Error(translate(browserLanguage(), "common.invalid_rows").replace("{min}", String(MIN_ROWS)));
         }
-        if (!validScrollIndicator(config)) {
-            throw new Error(translate(browserLanguage(), "common.invalid_scroll_indicator"));
+        if (!validHeight(config, MIN_ROWS)) {
+            throw new Error(translate(browserLanguage(), "common.invalid_height").replace("{min}", String(rowsHeight(MIN_ROWS))));
+        }
+        if (!validListRows(config)) {
+            throw new Error(translate(browserLanguage(), "common.invalid_list_rows"));
         }
         this.config = withTitle(config);
     }
 
+    /** The configuration with the card's own default for the list's greatest height. */
+    private sized(): PackageTrackerCardConfig | Record<string, never> {
+        return this.config ? { ...this.config, list_rows: this.config.list_rows ?? DEFAULT_LIST_ROWS } : {};
+    }
+
     public getCardSize(): number {
-        const packages = this.hass && this.config ? this.shown(this.hass, this.config) : [];
-        return heightCardSize(this.config ?? {}, 1 + packages.length * 2, this.minimumHeight());
+        return cardSize(this.sized());
     }
 
     /**
-     * In a sections view the card takes a whole section by default and is never narrower than three quarters of one,
-     * nor lower than its minimum. Home Assistant holds rows set in the layout tab to that minimum.
+     * In a sections view the card takes a whole section by default and is never narrower than three quarters of one. With
+     * no rows or height of its own it follows its content, which the layout tab calls automatic.
      */
     public getGridOptions(): Record<string, unknown> {
-        return { columns: 12, rows: "auto", min_columns: 9, min_rows: gridMinRows(this.minimumHeight()) };
-    }
-
-    /**
-     * Held to a height, the title and one whole package still fit while every sensor answers: its number, its progress
-     * line and the lines the configuration shows, each on one line. At the narrowest its columns can be, or at the width
-     * it is measured to have, whichever needs more: a whole section counts as wide, 11 columns or fewer as narrow. The
-     * number is counted as long as Posti's, and the badge of the service it came from as there, since only the data
-     * says whether it is. A longer number scrolls the rest of the package with the list.
-     */
-    private minimumHeight(): number {
-        const byColumns = this.minimumFor(this.columns() <= 11 ? "narrow" : "wide");
-        return Math.max(byColumns, this.widthClass ? this.minimumFor(this.widthClass) : 0);
-    }
-
-    private minimumFor(widthClass: WidthClass): number {
-        const config = this.config;
-        if (!config) {
-            return 0;
-        }
-        const sizes = HELD_MINIMUM[widthClass];
-        const bar = config.show_progress !== false;
-        const status = config.show_latest_event !== false;
-        const progress = bar && status ? sizes.progress : status ? sizes.status : bar ? sizes.bar : 0;
-        const message = config.show_latest_event_message !== false;
-        // The last line is the destination's, which also takes the pickup code when the message line isn't there to.
-        const destination =
-            config.show_destination !== false ||
-            config.show_pickup !== false ||
-            (!message && (config.pickup_code ?? "hidden") !== "hidden");
-        const lines = [
-            config.show_details === true,
-            message,
-            config.show_latest_event_location !== false,
-            config.show_origin !== false,
-            destination,
-        ].filter(Boolean).length;
-        return (
-            CARD_EDGES +
-            (config.title ? TITLE : 0) +
-            ITEM_PADDING +
-            ((config.direction ?? "all") === "all" ? sizes.line : sizes.lineOneBadge) +
-            (progress ? progress + PROGRESS_MARGIN : 0) +
-            lines * LINE
-        );
-    }
-
-    /** The columns set in the layout tab, in either form Home Assistant has saved them, or a whole section. */
-    private columns(): number {
-        const config = this.config as { grid_options?: { columns?: unknown }; layout_options?: { grid_columns?: unknown } } | undefined;
-        const columns = config?.grid_options
-            ? config.grid_options.columns
-            : typeof config?.layout_options?.grid_columns === "number"
-              ? config.layout_options.grid_columns * 3
-              : undefined;
-        return typeof columns === "number" ? columns : 12;
+        const rows = gridRows(this.config ?? {});
+        return { columns: 12, min_columns: 9, min_rows: MIN_ROWS, ...(rows === undefined ? {} : { rows }) };
     }
 
     /** Back on the page, such as from another view, the card is followed and measured again without waiting for its data. */
@@ -261,7 +207,7 @@ export class PackageTrackerCard extends LitElement {
             this.requestUpdate();
         }
         this.clock = setInterval(() => {
-            if (this.renderRoot.querySelector(".sensor, .chip")) {
+            if (this.renderRoot.querySelector(".sensors")) {
                 this.requestUpdate();
             }
         }, 60_000);
@@ -271,154 +217,130 @@ export class PackageTrackerCard extends LitElement {
         super.disconnectedCallback();
         clearInterval(this.clock);
         this.resizes?.disconnect();
-        this.observed = undefined;
         cancelAnimationFrame(this.frame ?? 0);
     }
 
+    /**
+     * Measured after every render and every change in the card's size, on the next frame and once however often it is
+     * asked. A hidden card measures nothing, and measures again when it is shown, as its size changes.
+     */
     private measureSoon(): void {
         cancelAnimationFrame(this.frame ?? 0);
         this.frame = requestAnimationFrame(() => {
-            // A layout that changes is drawn on the next render, which measures again. Rows filled to the one still drawn
-            // would hold the card at a wrong height for a frame.
-            if (this.measureWidth() && this.measureSplits()) {
-                this.fillRows();
+            markBar(this, this.renderRoot.querySelector<HTMLElement>(".look-scroll"));
+            const width = this.renderRoot.querySelector<HTMLElement>("ha-card")?.offsetWidth ?? 0;
+            if (width > 0 && width < NARROW_PX !== this.narrow) {
+                this.narrow = !this.narrow;
+                return;
             }
+            if (this.fitProgress()) {
+                return;
+            }
+            this.alignEnds();
+            this.fillRows();
         });
     }
 
     /**
-     * Puts a package's badges on a line of their own under its number only when they don't fit beside it: when the
-     * number's longest word wouldn't fit beside the badges at their narrowest, one above the other, or the line would be
-     * taller there than with the badges under the number. Beside the number, the badges take what the whole number
-     * leaves them, never less than their narrowest. Each line is held to its drawn height meanwhile, its overflow
-     * clipped so that a part laid out wider than it gives the list no scrollbar, so nothing around it moves. Held, the
-     * card keeps the width its least height is measured for instead (see `render`), so nothing is measured.
-     * Returns false when the layout changed.
+     * The progress line keeps to one line at any width, its status in a column as wide as the language's longest. While
+     * the full time leaves them 100 px, the steps are segments that fill the line. Below that they are dots, and when even
+     * the dots don't fit beside the full time, the time is short. Last of all the status is cut short. Says whether that
+     * changed, as the card then draws itself again and is measured once more.
      */
-    private measureSplits(): boolean {
-        const card = this.renderRoot.querySelector<HTMLElement>("ha-card");
-        const lines = card
-            ? [...card.querySelectorAll<HTMLElement>(".line[data-number]")].filter((line) => line.querySelector(".badges"))
-            : [];
-        if (!card?.clientWidth || this.heightStyle() || !lines.length) {
-            return true;
-        }
-        const scale = drawnScale(card);
-        const width = (element: Element) => element.getBoundingClientRect().width / scale;
-        const parts = lines.map((line) => ({
-            line,
-            number: line.querySelector<HTMLElement>(".number")!,
-            badges: line.querySelector<HTMLElement>(".badges")!,
-            icon: line.querySelector<HTMLElement>("ha-icon"),
-        }));
-        const list = card.querySelector<HTMLElement>(".list");
-        // A computed height has six significant digits, which can fall short of the 1/64 px a browser lays out in, and a
-        // line held to that would shrink by a fraction while it is measured. So it is held to the 1/64 px it rounds to.
-        const heights = lines.map((line) => Math.round(px(getComputedStyle(line).height) * 64) / 64);
-        lines.forEach((line, index) => {
-            line.style.height = `${heights[index]}px`;
-            line.style.overflow = "hidden";
-        });
-        list?.style.setProperty("overflow-anchor", "none");
-        card.classList.add("measuring");
-        const least = parts.map(({ number, badges }) => ({ number: width(number), badges: width(badges) }));
-        card.classList.replace("measuring", "measuring-whole");
-        const whole = parts.map(({ number }) => width(number));
-        card.classList.remove("measuring-whole");
-        const next = new Set<string>();
-        parts.forEach(({ line, number, badges, icon }, index) => {
+    private fitProgress(): boolean {
+        const line = this.renderRoot.querySelector<HTMLElement>(".progress");
+        let dots = false;
+        let shortTime = false;
+        if (line?.querySelector(".steps") && line.querySelector(".latest")) {
             const style = getComputedStyle(line);
-            const gap = px(style.columnGap);
-            const lineWidth = width(line);
-            const iconWidth = icon ? width(icon) : 0;
-            const iconHeight = icon ? px(getComputedStyle(icon).height) : 0;
-            const room = lineWidth - iconWidth - 2 * gap;
-            const fits = least[index].number + least[index].badges <= room + SLACK_PX;
-            const badgesBeside = Math.max(room - whole[index], least[index].badges);
-            const beside = Math.max(iconHeight, heightAt(number, room - badgesBeside), heightAt(badges, badgesBeside));
-            const under =
-                Math.max(iconHeight, heightAt(number, lineWidth - iconWidth - gap)) + px(style.rowGap) + heightAt(badges, lineWidth);
-            if (!fits || beside > under + SLACK_PX) {
-                next.add(line.dataset.number!);
-            }
-        });
-        lines.forEach((line) => {
-            line.style.height = "";
-            line.style.overflow = "";
-        });
-        list?.style.removeProperty("overflow-anchor");
-        if (next.size === this.splits.size && [...next].every((number) => this.splits.has(number))) return true;
-        this.splits = next;
-        return false;
-    }
-
-    /**
-     * Keeps the width class of the card's content, as a held card's lines switch, read in a frame rather than in the
-     * observer's callback, where a change would resize the card while the observer still runs. A hidden card keeps the
-     * last. Returns false when the layout changed.
-     */
-    private measureWidth(): boolean {
-        const card = this.renderRoot.querySelector<HTMLElement>("ha-card");
-        if (!card?.clientWidth) {
-            return true;
+            const room = line.clientWidth - parseFloat(style.paddingInlineStart) - parseFloat(style.paddingInlineEnd);
+            const status = Math.max(...[...line.querySelectorAll<HTMLElement>(".status-cell > *")].map((text) => text.scrollWidth));
+            const widest = (form: string) =>
+                Math.max(
+                    0,
+                    ...[...this.renderRoot.querySelectorAll<HTMLElement>(`.when .${form}`)].map(
+                        (time) => time.getBoundingClientRect().width,
+                    ),
+                );
+            const full = widest("full");
+            const left = room - status - full - 2 * GAP_PX;
+            dots = left < SEGMENTS_PX;
+            shortTime = left < DOTS_PX;
+            // The times are as wide as the widest, which varies with the date, so the steps beside them end together.
+            this.style.setProperty("--pt-when", `${Math.ceil(shortTime ? widest("short") : full)}px`);
         }
-        const style = getComputedStyle(card);
-        const width = card.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0);
-        const widthClass: WidthClass = width <= 170 ? "veryNarrow" : width <= 240 ? "narrow" : "wide";
-        if (widthClass === this.widthClass) return true;
-        this.widthClass = widthClass;
-        return false;
+        if (dots === this.dots && shortTime === this.shortTime) {
+            return false;
+        }
+        this.dots = dots;
+        this.shortTime = shortTime;
+        return true;
     }
 
     /**
-     * On automatic rows in a sections view, the card takes the whole rows its content needs, or the half rows with
-     * `row_step: half`, so the cards under it stay on the rows, up to the limit of a card that grows up to one. Measured to the end of the list's last child, as the list
-     * grows to whatever height the card is given, however far it is scrolled. What a whole row leaves over goes above the
-     * list, under the title, as its top margin, or without a title the upper half of it, as the list is centred. The
-     * measure leaves it out again each time. A card held to a height that leaves less than a row over its content spreads
-     * that room the same way.
+     * A time against the card's right edge is pulled out by the room its font leaves after its last character, so its last
+     * stroke ends at the edge, as on `departures-card`. Every time is pulled as little as the one that needs least, so the
+     * times stay as wide as one another and the steps beside them end together.
+     */
+    private alignEnds(): void {
+        const context = document.createElement("canvas").getContext("2d");
+        const ends = [...this.renderRoot.querySelectorAll<HTMLElement>(".when")];
+        const rooms: number[] = [];
+        for (const end of ends) {
+            end.style.removeProperty("margin-inline-end");
+            const last = end.querySelector(this.shortTime ? ".short" : ".full")?.lastChild;
+            const text = last?.textContent?.trimEnd() ?? "";
+            if (!context || !(last instanceof Text) || !text) {
+                continue;
+            }
+            const range = document.createRange();
+            range.setStart(last, text.length - 1);
+            range.setEnd(last, text.length);
+            const style = getComputedStyle(end);
+            context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+            rooms.push(range.getBoundingClientRect().width - context.measureText(text.slice(-1)).actualBoundingBoxRight);
+        }
+        const room = Math.min(...rooms);
+        if (room > 0 && Number.isFinite(room)) {
+            for (const end of ends) {
+                end.style.marginInlineEnd = `${-room}px`;
+            }
+        }
+    }
+
+    /**
+     * Following its content in a sections view, the card ends on a whole row, so the cards under it stay on the rows. What
+     * that leaves over goes to a list that scrolls, and otherwise is under the list. Held, by rows or a height, it is that
+     * tall and its list scrolls.
      */
     private fillRows(): void {
         const card = this.renderRoot.querySelector<HTMLElement>("ha-card");
-        const list = card?.querySelector<HTMLElement>(".list");
-        const last = card && (list?.lastElementChild ?? card.querySelector(".message"));
-        const limit = fillLimit(this.config ?? {}, this.layout, this.minimumHeight());
-        const held = !limit && Boolean(this.heightStyle());
-        if (!card || !last || !card.clientWidth || (!limit && !held)) {
-            if (this.filled) {
-                this.filled = 0;
-            }
-            if (this.spare) {
-                this.spare = 0;
-            }
+        const list = card?.querySelector<HTMLElement>(":scope > .list");
+        if (!card) {
             return;
         }
+        if (this.layout !== "grid" || heightStyle(this.config ?? {}, this.layout) !== "") {
+            card.style.minHeight = "";
+            list?.style.removeProperty("max-height");
+            return;
+        }
+        const box = card.getBoundingClientRect();
         const style = getComputedStyle(card);
-        const scale = drawnScale(card);
-        // The drawn distance unscaled, as the padding, border, scroll and margin added to it are the layout's.
-        const content =
-            (last.getBoundingClientRect().bottom - card.getBoundingClientRect().top) / scale +
-            (list?.scrollTop ?? 0) +
-            (parseFloat(style.paddingBottom) || 0) +
-            (parseFloat(style.borderBottomWidth) || 0) -
-            (list ? Math.max(0, parseFloat(getComputedStyle(list).marginTop) || 0) : 0);
-        if (held) {
-            const spare = list ? heldSpare(card.getBoundingClientRect().height / scale, content) : 0;
-            if (this.filled) {
-                this.filled = 0;
-            }
-            if (spare !== this.spare) {
-                this.spare = spare;
-            }
+        const foot = px(style.paddingBottom) + px(style.borderBottomWidth);
+        if (!list) {
+            const end = card.lastElementChild?.getBoundingClientRect().bottom ?? box.top;
+            card.style.minHeight = `${wholeRows(end - box.top + foot - SLACK_PX)}px`;
             return;
         }
-        const filled = filledHeight(content, this.config ?? {}, limit);
-        const spare = list ? spareRoom(filled, content) : 0;
-        if (filled !== this.filled) {
-            this.filled = filled;
-        }
-        if (spare !== this.spare) {
-            this.spare = spare;
+        const listBox = list.getBoundingClientRect();
+        // A scroll height is a whole number, so a list that shows all of its content is measured by its box.
+        const tall = list.scrollHeight > list.clientHeight ? list.scrollHeight : listBox.height;
+        const fill = filledHeights(listBox.top - box.top + foot, tall, listHeight(this.sized()));
+        card.style.minHeight = `${fill.card}px`;
+        if (fill.list === undefined) {
+            list.style.removeProperty("max-height");
+        } else {
+            list.style.maxHeight = `${fill.list}px`;
         }
     }
 
@@ -427,7 +349,7 @@ export class PackageTrackerCard extends LitElement {
             return true;
         }
         const previous = changed.get("hass") as HomeAssistant | undefined;
-        if (!previous || this.language() !== (previous.locale?.language ?? previous.language ?? browserLanguage())) {
+        if (!previous || previous.locale !== this.hass?.locale || previous.language !== this.hass?.language) {
             return true;
         }
         // Otherwise redraw only when one of the sensors the card was given has changed.
@@ -438,42 +360,54 @@ export class PackageTrackerCard extends LitElement {
         if (!this.hass || !this.config) {
             return nothing;
         }
+        const held = heightStyle(this.config, this.layout) !== "";
+        const classes = [
+            held ? "held" : "follows",
+            this.narrow && "narrow",
+            this.config.wrap_text && !held && "wrap",
+            this.dots && "dots",
+            this.shortTime && "short-time",
+        ]
+            .filter(Boolean)
+            .join(" ");
 
         if (entities(this.config.entity).length === 0) {
-            return html`<ha-card style="${this.cardStyle()}"><div class="message">${this.text("common.no_entities")}</div></ha-card>`;
+            return html`<ha-card class=${classes} style=${this.cardStyle()}>
+                ${this.header([])}
+                <div class="message">${this.text("common.no_entities")}</div>
+            </ha-card>`;
         }
-
         const missing = missingEntities(this.hass, this.config.entity);
         if (missing.length === entities(this.config.entity).length) {
-            return html`<ha-card style="${this.cardStyle()}"
-                ><div class="message">${this.text("common.no_entity")} ${missing.join(", ")}</div></ha-card
-            >`;
+            return html`<ha-card class=${classes} style=${this.cardStyle()}>
+                ${this.header([])}
+                <div class="message">${this.text("common.no_entity")} ${missing.join(", ")}</div>
+            </ha-card>`;
         }
 
         const packages = this.shown(this.hass, this.config);
         const sensors = sensorsOf(this.hass, this.config.entity);
-
+        // A card with nothing to list shows each sensor, so it can be told apart from a broken one, and with show_sensors
+        // off only those that don't answer. A sensor that doesn't answer is shown whatever the card lists.
+        const named = packages.length === 0 && this.config.show_sensors !== false ? sensors : sensors.filter((sensor) => !sensor.available);
         // Each package says which way it goes when the card is set to list both ways, whatever the packages happen to be.
-        // A card set to one way has nothing to tell apart.
         const marked = (this.config.direction ?? "all") === "all";
-        const title = this.config.title;
-        // Held to a height, the title keeps to one line, so the minimum the card is held to always holds it.
-        const held = !!this.heightStyle();
 
         return html`
-            <ha-card class="${this.config.wrap_text ? "wrap" : ""} ${held ? "held" : ""}" style="${this.cardStyle()}">
-                ${title ? html`<div class="header" title="${held ? title : nothing}">${title}</div>` : nothing}
-                <div class="list">
-                    ${
-                        packages.length === 0
-                            ? this.empty(sensors)
-                            : html`${sensors.filter((sensor) => !sensor.available).map((sensor) => this.sensor(sensor))}${repeat(
+            <ha-card class=${classes} style=${this.cardStyle()}>
+                ${this.header(this.chosen(this.hass, this.config))}
+                ${named.length ? html`<div class="sensors">${named.map((sensor) => this.chip(sensor))}</div>` : nothing}
+                ${
+                    packages.length
+                        ? html`<div class="list look-scroll">
+                              ${repeat(
                                   packages,
                                   (item) => item.shipment_number,
-                                  (item) => this.shipment(item, marked, held),
-                              )}`
-                    }
-                </div>
+                                  (item) => this.shipment(item, marked),
+                              )}
+                          </div>`
+                        : nothing
+                }
                 ${this.qrDialog()}
             </ha-card>
         `;
@@ -488,46 +422,48 @@ export class PackageTrackerCard extends LitElement {
         if (!this.isConnected) {
             return;
         }
-        // The message is drawn in an ha-card of its own, so the one followed changes with it.
-        const card = this.renderRoot.querySelector("ha-card") ?? undefined;
-        if (card !== this.observed) {
-            if (this.observed) {
-                this.resizes?.unobserve(this.observed);
-            }
-            if (card) {
-                this.resizes?.observe(card);
-            }
-            this.observed = card;
+        const card = this.renderRoot.querySelector("ha-card");
+        if (card) {
+            this.resizes?.observe(card);
         }
         this.measureSoon();
     }
 
-    private heightStyle(): string {
-        return heightStyle(this.config ?? {}, this.layout, this.minimumHeight());
-    }
-
-    /**
-     * The card's inline style: the height it is held to, or the rows it fills up to any limit, with their spare room under
-     * the title, or without one the upper half of it, as the list is centred.
-     */
+    /** The card's inline style: the height it is held to, or the most its list takes while it follows its content. */
     private cardStyle(): string {
-        const style = filledStyle(this.config ?? {}, this.layout, this.minimumHeight(), this.filled);
-        const spare = this.config?.title ? this.spare : Math.floor(this.spare / 2);
-        return spare ? [style, `--package-tracker-spare: ${spare}px`].filter(Boolean).join("; ") : style;
+        return heightStyle(this.config ?? {}, this.layout) || `--pt-list: ${listHeight(this.sized())}px`;
     }
 
     /**
-     * With nothing to list, the card says so and shows each of its sensors as a chip that tells it still answers, so an
-     * empty card can be told apart from a broken one. With `show_sensors` off, only a sensor that doesn't answer gets
-     * one. Held to a height, the icon is bigger and centred with the rest in the room.
+     * The header row: the icon, the title, and at its right how many packages are on their way in each direction the card
+     * lists. A title of only spaces is none.
      */
-    private empty(sensors: Sensor[]): TemplateResult {
-        const shown = this.config?.show_sensors === false ? sensors.filter((sensor) => !sensor.available) : sensors;
-        return html`<div class="empty">
-            <ha-icon class="empty-icon" icon="mdi:package-variant-closed-check"></ha-icon>
-            <div class="no-packages">${this.text("common.no_packages")}</div>
-            ${shown.length ? html`<div class="chips">${shown.map((sensor) => this.chip(sensor))}</div>` : nothing}
+    private header(chosen: Shipment[]): TemplateResult {
+        // Unset brings the default title, and a title of only spaces is none, the editor's way to have no title.
+        const given = this.config?.title ?? this.text("common.title");
+        const title = given.trim() ? given : "";
+        const icon = this.config?.icon;
+        const direction = this.config?.direction ?? "all";
+        const moving = chosen.filter((item) => !FINISHED.includes(item.status));
+        const incoming = moving.filter((item) => !isOutgoing(item)).length;
+        const outgoing = moving.length - incoming;
+        return html`<div class="look-header">
+            ${icon ? html`<span class="look-disc"><ha-icon icon=${icon}></ha-icon></span>` : nothing}
+            <span class="look-title" title=${title || nothing}>${title}</span>
+            ${
+                this.config && entities(this.config.entity).length
+                    ? html`<span class="counts">
+                          ${direction === "outgoing" ? nothing : this.count("mdi:arrow-down", incoming, "common.incoming_moving")}
+                          ${direction === "incoming" ? nothing : this.count("mdi:arrow-up", outgoing, "common.outgoing_moving")}
+                      </span>`
+                    : nothing
+            }
         </div>`;
+    }
+
+    private count(icon: string, count: number, key: string): TemplateResult {
+        const label = `${this.text(key)} ${count}`;
+        return html`<span class="pill" title=${label}><ha-icon icon=${icon}></ha-icon>${count}</span>`;
     }
 
     /** A sensor's short name and how long since it read its packages, with the full line as its tooltip. */
@@ -537,19 +473,11 @@ export class PackageTrackerCard extends LitElement {
             : sensor.checked
               ? (since(sensor.checked, this.language()) ?? this.text("common.just_now"))
               : "";
-        return html`<span class="chip ${sensor.available ? "" : "down"}" title="${this.sensorLine(sensor)}">
-            <ha-icon icon="${sensor.available ? "mdi:check" : "mdi:alert-circle-outline"}"></ha-icon>
-            <span class="chip-name">${sensor.short}</span>
-            ${time ? html`<span class="chip-time">${time}</span>` : nothing}
+        return html`<span class="pill sensor ${sensor.available ? "" : "down"}" title=${this.sensorLine(sensor)}>
+            <ha-icon icon=${sensor.available ? "mdi:check" : "mdi:alert-circle-outline"}></ha-icon>
+            <span class="sensor-name">${sensor.short}</span>
+            ${time ? html`<span class="sensor-time">${time}</span>` : nothing}
         </span>`;
-    }
-
-    /** A sensor's name, and when it last read its packages, or that it doesn't answer. */
-    private sensor(sensor: Sensor): TemplateResult {
-        return html`<div class="sensor ${sensor.available ? "" : "down"}">
-            <ha-icon icon="${sensor.available ? "mdi:check-circle-outline" : "mdi:alert-circle-outline"}"></ha-icon>
-            <span>${this.sensorLine(sensor)}</span>
-        </div>`;
     }
 
     /** A sensor's full name, and when it last read its packages, or that it doesn't answer. */
@@ -572,12 +500,9 @@ export class PackageTrackerCard extends LitElement {
         return withDirection(withStatuses(packagesOf(hass, config.entity), config.statuses), config.direction);
     }
 
-    private shipment(item: Shipment, marked: boolean, held: boolean): TemplateResult {
+    private shipment(item: Shipment, marked: boolean): TemplateResult {
         const moving = !FINISHED.includes(item.status);
-        // Held, the badges go under the number below the width the card's least height is measured for, whatever the
-        // number, so that its height depends only on its width. Otherwise as measured.
-        const split = held ? !!this.widthClass && this.widthClass !== "wide" : this.splits.has(item.shipment_number);
-        // The code goes with the message that says the package can be collected; without that row
+        // The code goes with the message that says the package can be collected; without that line
         // it rides along with the place it is collected from.
         const message = this.config?.show_latest_event_message !== false && moving && !!item.latest_event;
         const link = this.config?.tracking_link ?? "row";
@@ -587,60 +512,54 @@ export class PackageTrackerCard extends LitElement {
         // goes to in the sender's place, since its sender is the user.
         const sender = item.origin || item.origin_city;
         const outgoing = isOutgoing(item);
+        const direction = this.text(outgoing ? "direction.outgoing" : "direction.incoming");
         // A click anywhere on the package opens its page, or only a click on its number. For the keyboard and screen
         // readers the number is the link either way, so that the code's button sits beside it rather than inside it.
         return html`
             <div
-                class="item status-${item.status} ${row ? "clickable" : ""}"
-                title="${row ? url : ""}"
+                class="pkg status-${item.status} ${row ? "clickable" : ""}"
+                title=${row ? url : nothing}
                 @click=${() => row && this.openTracking(url)}
             >
-                <div class="line${split ? " split" : ""}" data-number="${item.shipment_number}">
-                    <ha-icon icon="${iconFor(item.status)}"></ha-icon>
-                    <span
-                        class="number ${url && !row ? "link" : ""}"
-                        title="${url && !row ? url : nothing}"
-                        role="${url ? "link" : nothing}"
-                        tabindex="${url ? 0 : nothing}"
-                        @click=${() => !row && this.openTracking(url)}
-                        @keydown=${(event: KeyboardEvent) => activate(event, () => this.openTracking(url))}
-                        >${item.shipment_number}</span
-                    >
-                    ${this.badges(item, marked)}
+                <div class="top">
+                    <ha-icon class="state" icon=${iconFor(item.status)}></ha-icon>
+                    <span class="ids">
+                        <span class="id">
+                            <span
+                                class="number ${url && !row ? "link" : ""}"
+                                title=${item.shipment_number}
+                                role=${url ? "link" : nothing}
+                                tabindex=${url ? 0 : nothing}
+                                @click=${() => !row && this.openTracking(url)}
+                                @keydown=${(event: KeyboardEvent) => activate(event, () => this.openTracking(url))}
+                                >${item.shipment_number}</span
+                            >${
+                                marked
+                                    ? html`<ha-icon
+                                          class="direction"
+                                          icon=${outgoing ? "mdi:arrow-up" : "mdi:arrow-down"}
+                                          title=${direction}
+                                          aria-label=${direction}
+                                      ></ha-icon>`
+                                    : nothing
+                            }
+                        </span>
+                        ${item.source ? html`<span class="pill source">${item.source}</span>` : nothing}
+                    </span>
                 </div>
                 ${this.progress(item)} ${this.details(item)}
-                ${this.row(
-                    "mdi:text-box",
-                    this.config?.show_latest_event_message,
-                    moving,
-                    [item.latest_event],
-                    message ? this.code(item) : nothing,
-                )}
-                ${this.row("mdi:map-marker", this.config?.show_latest_event_location, moving, [item.latest_event_city])}
+                ${this.line("mdi:text-box", this.config?.show_latest_event_message, moving, [item.latest_event], message ? this.code(item) : nothing)}
+                ${this.line("mdi:map-marker", this.config?.show_latest_event_location, moving, [item.latest_event_city])}
                 ${
                     outgoing
-                        ? this.row("mdi:account-arrow-right", this.config?.show_origin, true, [item.recipient])
-                        : this.row("mdi:arrow-up-bold-box", this.config?.show_origin, true, [
+                        ? this.line("mdi:account-arrow-right", this.config?.show_origin, true, [item.recipient])
+                        : this.line("mdi:arrow-up-bold-box", this.config?.show_origin, true, [
                               sender,
-                              sender && item.shipment_date ? ` (${formatDateTime(item.shipment_date)})` : "",
+                              sender && item.shipment_date ? ` (${formatDateTime(item.shipment_date, this.dateStyle())})` : "",
                           ])
                 }
                 ${this.destination(item, !message)}
             </div>
-        `;
-    }
-
-    /** Which way the package goes, when the list shows both ways, and which service it came from. */
-    private badges(item: Shipment, marked: boolean): TemplateResult | typeof nothing {
-        if (!marked && !item.source) {
-            return nothing;
-        }
-        const direction = this.text(isOutgoing(item) ? "direction.outgoing" : "direction.incoming");
-        return html`
-            <span class="badges">
-                ${marked ? html`<span class="badge direction">${direction}</span>` : nothing}
-                ${item.source ? html`<span class="badge source">${item.source}</span>` : nothing}
-            </span>
         `;
     }
 
@@ -649,29 +568,37 @@ export class PackageTrackerCard extends LitElement {
         if (this.config?.show_latest_event === false && this.config?.show_progress === false) {
             return nothing;
         }
-        const percent = (progressOf(item.status) * 100).toFixed(0);
+        const steps = stepsOf(item.status);
+        const status = this.text(`statuses.${item.status}`);
+        const date = item.latest_event_date;
         return html`
-            <div class="progress-row">
+            <div class="progress">
                 ${
                     this.config?.show_progress === false
                         ? nothing
                         : html`<div
-                              class="track"
+                              class="steps"
                               role="progressbar"
-                              aria-label="${this.text(`statuses.${item.status}`)}"
-                              aria-valuenow="${percent}"
+                              aria-label=${status}
+                              aria-valuenow=${steps}
                               aria-valuemin="0"
-                              aria-valuemax="100"
+                              aria-valuemax=${STEP_COUNT}
                           >
-                              <div class="bar" style="width:${percent}%"></div>
+                              ${Array.from({ length: STEP_COUNT }, (_, step) => html`<span class=${step < steps ? "done" : ""}></span>`)}
                           </div>`
                 }
                 ${
                     this.config?.show_latest_event === false
                         ? nothing
                         : html`<span class="latest">
-                              <span class="status-text">${this.text(`statuses.${item.status}`)}</span>
-                              <span class="when">${formatDateTime(item.latest_event_date)}</span>
+                              <span class="status-cell">
+                                  <span class="status-text" title=${status}>${status}</span>
+                                  ${STATUSES.map((other) => html`<span aria-hidden="true">${this.text(`statuses.${other}`)}</span>`)}
+                              </span>
+                              <span class="when">
+                                  <span class="full">${formatDateTime(date, this.dateStyle())}</span>
+                                  <span class="short">${formatShort(date, this.dateStyle())}</span>
+                              </span>
                           </span>`
                 }
             </div>
@@ -702,14 +629,8 @@ export class PackageTrackerCard extends LitElement {
         if (!place && !time && code === nothing) {
             return nothing;
         }
-        const text = [place, time ? `${label} ${formatDateTime(time)}` : ""].filter(Boolean).join(" · ");
-        return html`
-            <div class="row secondary">
-                <ha-icon icon="${item.pickup_point ? "mdi:map-marker-radius" : "mdi:arrow-down-bold-box"}"></ha-icon>
-                <div class="text-content" title="${text}">${text}</div>
-                ${code}
-            </div>
-        `;
+        const text = [place, time ? `${label} ${formatDateTime(time, this.dateStyle())}` : ""].filter(Boolean).join(" · ");
+        return this.lineOf(item.pickup_point ? "mdi:map-marker-radius" : "mdi:arrow-down-bold-box", text, code);
     }
 
     /**
@@ -739,9 +660,9 @@ export class PackageTrackerCard extends LitElement {
                     item.pickup_qr
                         ? html`<button
                               type="button"
-                              class="qr-button"
-                              title="${this.text("common.show_qr")}"
-                              aria-label="${this.text("common.show_qr")}"
+                              class="icon-button qr-button"
+                              title=${this.text("common.show_qr")}
+                              aria-label=${this.text("common.show_qr")}
                               @click=${(event: Event) => this.showQr(event, item)}
                           >
                               <ha-icon icon="mdi:qrcode"></ha-icon>
@@ -761,11 +682,11 @@ export class PackageTrackerCard extends LitElement {
         return html`
             <span
                 class="code ${shown ? "" : "covered"} ${toggles ? "toggles" : ""}"
-                title="${title}"
-                role="${toggles ? "button" : nothing}"
-                tabindex="${toggles ? 0 : nothing}"
-                aria-label="${toggles && !shown ? this.text("common.show_code") : nothing}"
-                aria-pressed="${toggles ? String(shown) : nothing}"
+                title=${title || nothing}
+                role=${toggles ? "button" : nothing}
+                tabindex=${toggles ? 0 : nothing}
+                aria-label=${toggles && !shown ? this.text("common.show_code") : nothing}
+                aria-pressed=${toggles ? String(shown) : nothing}
                 @click=${(event: Event) => this.reveal(event, item)}
                 @keydown=${(event: KeyboardEvent) => activate(event, () => this.reveal(event, item))}
             >
@@ -811,9 +732,9 @@ export class PackageTrackerCard extends LitElement {
                         <span id="qr-title" class="qr-title">${item.shipment_number}</span>
                         <button
                             type="button"
-                            class="qr-close"
-                            title="${this.text("common.close")}"
-                            aria-label="${this.text("common.close")}"
+                            class="icon-button qr-close"
+                            title=${this.text("common.close")}
+                            aria-label=${this.text("common.close")}
                             @click=${() => this.closeQr()}
                         >
                             <ha-icon icon="mdi:close"></ha-icon>
@@ -824,14 +745,14 @@ export class PackageTrackerCard extends LitElement {
                         viewBox="0 0 ${size} ${size}"
                         shape-rendering="crispEdges"
                         role="img"
-                        aria-label="${this.text("common.qr_code")}"
+                        aria-label=${this.text("common.qr_code")}
                     >
-                        <rect width="${size}" height="${size}" fill="#fff"></rect>
-                        <path d="${path}" fill="#000"></path>
+                        <rect width=${size} height=${size} fill="#fff"></rect>
+                        <path d=${path} fill="#000"></path>
                     </svg>
                     ${item.pickup_code ? html`<div class="qr-number">${item.pickup_code}</div>` : nothing}
                     ${place ? html`<div class="qr-detail">${place}</div>` : nothing}
-                    ${deadline ? html`<div class="qr-detail">${this.text("common.pickup_by")} ${formatDateTime(deadline)}</div>` : nothing}
+                    ${deadline ? html`<div class="qr-detail">${this.text("common.pickup_by")} ${formatDateTime(deadline, this.dateStyle())}</div>` : nothing}
                 </div>
             </dialog>
         `;
@@ -862,16 +783,7 @@ export class PackageTrackerCard extends LitElement {
             item.weight ? `${this.number(item.weight, 3)} kg` : "",
             item.package_count && item.package_count > 1 ? `${item.package_count} ${this.text("common.parcels")}` : "",
         ].filter(Boolean);
-        if (parts.length === 0) {
-            return nothing;
-        }
-        const text = parts.join(" · ");
-        return html`
-            <div class="row secondary">
-                <ha-icon icon="mdi:weight-kilogram"></ha-icon>
-                <div class="text-content" title="${text}">${text}</div>
-            </div>
-        `;
+        return parts.length ? this.lineOf("mdi:weight-kilogram", parts.join(" · ")) : nothing;
     }
 
     private number(value: number, digits: number): string {
@@ -879,7 +791,7 @@ export class PackageTrackerCard extends LitElement {
     }
 
     /** A line of the package, left out when the configuration hides it or there is nothing to write. */
-    private row(
+    private line(
         icon: string,
         shown: boolean | undefined,
         relevant: boolean,
@@ -890,10 +802,14 @@ export class PackageTrackerCard extends LitElement {
         if (shown === false || !relevant || text === "") {
             return nothing;
         }
+        return this.lineOf(icon, text, extra);
+    }
+
+    private lineOf(icon: string, text: string, extra: TemplateResult | typeof nothing = nothing): TemplateResult {
         return html`
-            <div class="row secondary">
-                <ha-icon icon="${icon}"></ha-icon>
-                <div class="text-content" title="${text}">${text}</div>
+            <div class="line">
+                <ha-icon icon=${icon}></ha-icon>
+                <span class="text" title=${text}>${text}</span>
                 ${extra}
             </div>
         `;
@@ -909,16 +825,32 @@ export class PackageTrackerCard extends LitElement {
         return translate(this.language(), key);
     }
 
+    /** "system" follows the browser's own locale, as Home Assistant itself does, not the language Home Assistant is in. */
+    private dateStyle(): DateStyle {
+        const format = this.hass?.locale?.time_format;
+        const hour12 =
+            format === "12"
+                ? true
+                : format === "24"
+                  ? false
+                  : format === "system"
+                    ? new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions().hour12
+                    : undefined;
+        return { language: this.language(), hour12 };
+    }
+
     private language(): string {
         return this.hass?.locale?.language ?? this.hass?.language ?? browserLanguage();
     }
 
     static get styles(): CSSResultGroup {
         return [
+            lookHeader,
+            lookScroll,
+            fadeStyles,
             css`
-                /* The header stays put and the packages scroll under it, so a card given a
-               height, by its options or by the rows of a sections view, never spills its text outside.
-               The card is the container its layout measures, so it follows its own width wherever it is. */
+                /* The header stays put and the packages scroll under it, so a card held to a height never spills its text
+                   outside. The card is the container its layout measures, so it follows its own width wherever it is. */
                 ha-card {
                     /* ha-card's own transition covers every property, so a change in the rows filled would animate. */
                     transition: none;
@@ -926,400 +858,447 @@ export class PackageTrackerCard extends LitElement {
                     flex-direction: column;
                     box-sizing: border-box;
                     overflow: hidden;
-                    padding: 12px;
+                    padding: 16px;
                     container-type: inline-size;
+                    /* How far a row reaches past its text. Its hover stops 2 px short of that. */
+                    --pt-tint: 6px;
                 }
 
-                .header {
+                /* Under 400 px the card's padding is 12 px. The scrollbar is in its middle, which leaves a row 4 px past its text. */
+                ha-card.narrow {
+                    padding: 12px;
+                    --look-pad: 12px;
+                    --pt-tint: 4px;
+                }
+
+                /* Without a title the counts keep to the right of the row. */
+                .look-title:empty {
+                    visibility: hidden;
+                }
+
+                .counts {
                     flex: none;
-                    font-size: var(--ha-card-header-font-size, 24px);
-                    line-height: 1.2;
-                    padding: 4px 4px 12px 4px;
-                }
-
-                .held .header {
-                    white-space: nowrap;
-                    overflow: hidden;
-                    text-overflow: ellipsis;
-                }
-
-                /* The room left over, when there is any, goes above the list, under the title, or half of it without one. */
-                .list {
-                    margin-top: var(--package-tracker-spare, 0px);
-                    flex: 1 1 auto;
-                    min-height: 0;
-                    overflow-y: auto;
-                    scrollbar-width: thin;
-                    display: flex;
-                    flex-direction: column;
-                    gap: 10px;
-                }
-
-                .empty {
-                    display: flex;
-                    flex-direction: column;
-                    align-items: center;
-                    justify-content: center;
-                    gap: 4px;
-                    text-align: center;
-                }
-
-                .held .empty {
-                    flex: 1 0 auto;
-                }
-
-                .empty-icon {
-                    --mdc-icon-size: 32px;
-                    color: var(--secondary-text-color);
-                    opacity: 0.5;
-                }
-
-                .held .empty-icon {
-                    --mdc-icon-size: 48px;
-                }
-
-                .empty .no-packages {
-                    color: var(--primary-text-color);
-                    font-weight: 500;
-                }
-
-                .chips {
-                    display: flex;
-                    flex-wrap: wrap;
-                    justify-content: center;
+                    display: inline-flex;
                     gap: 6px;
-                    max-width: 100%;
-                    margin-top: 2px;
                 }
 
-                .chip {
+                /* A pill that only shows something: a count, a service, a sensor. */
+                .pill {
+                    box-sizing: border-box;
                     display: inline-flex;
                     align-items: center;
-                    gap: 4px;
+                    gap: 3px;
                     min-width: 0;
                     max-width: 100%;
-                    padding: 3px 9px 3px 6px;
-                    border: 1px solid var(--divider-color);
+                    padding: 0 8px;
                     border-radius: 999px;
-                    background: color-mix(in srgb, var(--secondary-text-color) 8%, transparent);
                     font-size: 12px;
-                    line-height: 16px;
+                    line-height: 18px;
+                    white-space: nowrap;
                     color: var(--secondary-text-color);
+                    background: color-mix(in srgb, var(--secondary-text-color) 12%, transparent);
                 }
 
-                /* As a block, the icon sits on a line of text and its glyph drops to the baseline. */
-                .chip ha-icon {
+                .pill ha-icon {
                     --mdc-icon-size: 14px;
                     display: flex;
                     flex: none;
                 }
 
-                .chip-name {
+                .pill.down {
+                    color: var(--warning-color, #ffa600);
+                    background: color-mix(in srgb, var(--warning-color, #ffa600) 15%, transparent);
+                }
+
+                .sensor-name {
+                    min-width: 0;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                }
+
+                .sensor-time {
+                    flex: none;
+                }
+
+                .sensor-time::before {
+                    content: "· ";
+                }
+
+                .sensors {
+                    flex: none;
+                    display: flex;
+                    flex-wrap: wrap;
+                    gap: 6px;
+                    margin-top: 8px;
+                }
+
+                .message {
+                    flex: none;
+                    margin-top: 8px;
+                    font-size: 13px;
+                    line-height: 20px;
+                    color: var(--secondary-text-color);
+                }
+
+                /* A row reaches past its text at both ends, for its hover: the list makes room for it at its start, and at its
+                   end it is the room the scrollbar leaves. */
+                .list {
+                    flex: 1 1 auto;
+                    min-height: 0;
+                    margin-top: 4px;
+                    margin-inline-start: calc(-1 * var(--pt-tint));
+                    padding-inline-start: var(--pt-tint);
+                }
+
+                /* The scrollbar starts and ends where the packages' text does, not in the padding of the first and last rows. */
+                .list::-webkit-scrollbar-track {
+                    margin-block: 12px;
+                }
+
+                /* Following its content, the list is as tall as its packages, up to the height the config gives it. */
+                .follows > .list {
+                    flex: 0 1 auto;
+                    max-height: var(--pt-list);
+                }
+
+                /*
+                 * A package. Its padding keeps the hover disc of a button on its last line clear of the lit area's edges.
+                 */
+                .pkg {
+                    position: relative;
+                    display: flex;
+                    flex-direction: column;
+                    gap: 4px;
+                    margin: 0 calc(-1 * var(--pt-tint));
+                    padding: 12px var(--pt-tint);
+                    color: var(--primary-text-color);
+                    isolation: isolate;
+                }
+
+                /* A rule above each package but the first, as wide as its text. */
+                .pkg + .pkg::before {
+                    content: "";
+                    position: absolute;
+                    top: 0;
+                    left: var(--pt-tint);
+                    right: var(--pt-tint);
+                    border-top: 1px solid var(--divider-color);
+                }
+
+                /*
+                 * What lights on hover is drawn inside the row. It reaches 4 px past the text at its start, and at its end
+                 * stops 2 px short of the row, so it stays off the scrollbar. It is 2 px off the rules above and under it.
+                 */
+                .pkg::after {
+                    content: "";
+                    position: absolute;
+                    inset: 3px 2px 2px calc(var(--pt-tint) - 4px);
+                    z-index: -1;
+                    border-radius: 8px;
+                }
+
+                .pkg.clickable {
+                    cursor: pointer;
+                }
+
+                @media (hover: hover) {
+                    .pkg.clickable:hover::after {
+                        background: color-mix(in srgb, var(--secondary-text-color) 12%, transparent);
+                    }
+                }
+
+                /* The status icon and the number, with the service's pill at the end. */
+                .top {
+                    display: flex;
+                    align-items: center;
+                    gap: 8px;
+                    min-width: 0;
+                }
+
+                .state {
+                    --mdc-icon-size: 20px;
+                    display: flex;
+                    flex: none;
+                }
+
+                /* The number keeps to one line, cut short with its whole text as its tooltip, with its arrow and the service's
+                   pill beside it, so a package's first line is one line at any width. */
+                .ids {
+                    flex: 1 1 auto;
+                    min-width: 0;
+                    display: flex;
+                    align-items: center;
+                    gap: 8px;
+                }
+
+                .ids .source {
+                    flex: none;
+                    margin-inline-start: auto;
+                }
+
+                .id {
+                    flex: 0 1 auto;
+                    min-width: 0;
+                    display: flex;
+                    align-items: center;
+                    font-weight: 600;
+                    line-height: 20px;
+                }
+
+                .number {
+                    min-width: 0;
                     overflow: hidden;
                     text-overflow: ellipsis;
                     white-space: nowrap;
                 }
 
-                .chip-time {
-                    flex: none;
-                    opacity: 0.75;
-                    white-space: nowrap;
-                }
-
-                .chip.down {
-                    border-color: color-mix(in srgb, var(--warning-color, #ffa600) 35%, transparent);
-                    background: color-mix(in srgb, var(--warning-color, #ffa600) 8%, transparent);
-                    color: var(--warning-color, #ffa600);
-                }
-
-                .chip.down .chip-time {
-                    opacity: 1;
-                }
-
-                .sensor {
-                    display: flex;
-                    align-items: center;
-                    gap: 6px;
-                    min-width: 0;
-                    font-size: 12px;
-                    line-height: 16px;
-                    color: var(--secondary-text-color);
-                    overflow-wrap: anywhere;
-                }
-
-                .sensor ha-icon {
+                .direction {
                     --mdc-icon-size: 16px;
                     flex: none;
-                }
-
-                .sensor.down {
-                    color: var(--warning-color, #ffa600);
-                }
-
-                .no-packages,
-                .message {
+                    display: flex;
+                    margin-inline-start: 4px;
                     color: var(--secondary-text-color);
-                    padding: 4px;
-                }
-
-                .item {
-                    border-radius: 8px;
-                    padding: 6px;
-                    background: var(--secondary-background-color, transparent);
-                }
-
-                .item.clickable {
-                    cursor: pointer;
-                }
-
-                .item.clickable:hover {
-                    background: var(--divider-color, var(--secondary-background-color));
-                }
-
-                /* The bar's track and the badges' borders are the hover's colour, so on a hovered package they take the resting one. */
-                .item.clickable:hover .track {
-                    background: var(--secondary-background-color, #f5f5f5);
-                }
-
-                .item.clickable:hover .badge {
-                    border-color: var(--secondary-background-color, var(--secondary-text-color));
                 }
 
                 .number.link {
                     cursor: pointer;
                 }
 
-                .number.link:hover {
-                    text-decoration: underline;
+                @media (hover: hover) {
+                    .number.link:hover {
+                        text-decoration: underline;
+                    }
                 }
 
-                /* Reached by keyboard, the number and the code show where the focus is, inside their edges so the scrolling list
-               doesn't clip it. */
                 .number:focus-visible,
                 .code:focus-visible,
-                .qr-button:focus-visible {
+                .icon-button:focus-visible {
                     outline: 2px solid var(--primary-color);
-                    outline-offset: -2px;
+                    outline-offset: 1px;
+                    border-radius: 4px;
                 }
 
-                /* The row gap is the split line's, so the line measures the same split or not. */
-                .line {
-                    display: flex;
-                    align-items: center;
-                    gap: 2px 6px;
-                    min-width: 0;
+                .icon-button:focus-visible {
+                    border-radius: 50%;
                 }
 
-                /* The number is never cut short, and gives way last: the badges beside it take only what the whole number leaves
-               them, going one above the other as that runs out, and when even then the number would break, they go under
-               it, as measured. A held card keeps them beside it past 240 px of content, and there the number wraps. */
-                .number {
-                    flex: 0 1 auto;
-                    min-width: 0;
-                    font-weight: 600;
-                    overflow-wrap: anywhere;
-                }
-
-                /* Which way the package goes and which service it came from, small and out of the way. */
-                /* Side by side while the line has room for them and the whole number, one above the other when it hasn't, as
-               the room runs out, and on a line of their own below when even that isn't enough. Growing from nothing, they
-               leave the number its whole width while their widest badge fits beside it, and never shrink below that. */
-                .badges {
-                    flex: 1 0 0;
-                    min-width: min-content;
-                    display: flex;
-                    flex-wrap: wrap;
-                    justify-content: flex-end;
-                    gap: 2px 4px;
-                }
-
-                /* The badges on a line of their own under the number when they don't fit beside it, as measured, and on a held
-               card up to 240 px of content (266 px of card), and the number takes the whole width beside its icon. */
-                .line.split {
-                    flex-wrap: wrap;
-                }
-
-                .line.split .number {
-                    flex: 1 1 0;
-                }
-
-                .line.split .badges {
-                    flex: 1 1 100%;
-                    min-width: 0;
-                }
-
-                /* Measuring: the number at its longest word, never broken inside one, and the badges at their narrowest, then
-               the number whole on one line. */
-                ha-card.measuring .line :is(.number, .badges) {
-                    flex: none;
-                    width: min-content;
-                    overflow-wrap: normal;
-                }
-
-                ha-card.measuring-whole .line .number {
-                    flex: none;
-                    width: max-content;
-                }
-
-                .badge {
-                    font-size: 11px;
+                .status-0 .number {
                     color: var(--secondary-text-color);
-                    border: 1px solid var(--divider-color, var(--secondary-text-color));
-                    border-radius: 999px;
-                    padding: 0 6px;
                 }
 
-                /* The bar keeps the height of a row of text, so hiding the status doesn't
-               change how tall a package is, and it lines up with the icons above and below. */
-                /* The bar takes the room the status and its time leave it, and gets a line of its own when that would make it
-               shorter than it can be read at, whatever the card's width or the status. The status and its time then
-               spread over the next line, the time at its end. */
-                .progress-row {
+                /* One line at any width: the steps, the status in a column as wide as the longest, and the time at the end. */
+                .progress {
                     display: flex;
-                    flex-wrap: wrap;
                     align-items: center;
-                    gap: 6px 8px;
+                    gap: 8px;
                     min-height: 18px;
-                    margin: 4px 0 2px 0;
-                    padding: 0 2px;
+                    padding-inline-start: 28px;
                 }
 
-                .track {
-                    flex: 1000 1 120px;
+                /* Six segments that fill what the status and its time leave, or on a narrow card six dots. */
+                .steps {
+                    flex: 1000 1 100px;
+                    min-width: 0;
+                    display: flex;
+                    align-items: center;
+                    gap: 2px;
+                    height: 8px;
+                }
+
+                .steps span {
+                    flex: 1 1 0;
                     height: 4px;
                     border-radius: 2px;
-                    background: var(--divider-color, #ddd);
-                    overflow: hidden;
+                    background: color-mix(in srgb, var(--secondary-text-color) 22%, transparent);
+                    transition: background-color 0.6s ease-out;
                 }
 
-                .bar {
-                    height: 100%;
-                    border-radius: 2px;
+                .steps .done {
                     background: currentColor;
                 }
 
-                /* On a line of its own the status and its time may still not fit side by side, such as a long status on the
-               narrowest card: then the time goes under the status. */
+                .dots .steps {
+                    flex: none;
+                    gap: 4px;
+                }
+
+                .dots .steps span {
+                    flex: none;
+                    width: 6px;
+                    height: 6px;
+                    border-radius: 50%;
+                }
+
                 .latest {
                     flex: 1 1 auto;
                     min-width: 0;
                     display: flex;
-                    flex-wrap: wrap;
-                    align-items: center;
-                    gap: 6px 8px;
-                }
-
-                .latest .when {
-                    margin-inline-start: auto;
-                }
-
-                /* A status is a phrase, so on the narrowest card it wraps between its words rather than running past the edge. */
-                .status-text {
-                    flex: 0 1 auto;
-                    min-width: 0;
-                    font-size: 12px;
-                    line-height: 1;
-                    font-weight: 600;
-                }
-
-                .when {
-                    flex: 0 0 auto;
-                    font-size: 12px;
-                    line-height: 1;
-                    color: var(--secondary-text-color);
-                }
-
-                /* Rows align to their first line, so the icon stays beside the start of a wrapped text. */
-                .row {
-                    display: flex;
-                    align-items: flex-start;
-                    gap: 4px;
-                    min-width: 0;
-                }
-
-                .row.secondary {
-                    color: var(--secondary-text-color);
+                    align-items: baseline;
+                    justify-content: space-between;
+                    gap: 8px;
                     font-size: 12px;
                     line-height: 16px;
                 }
 
-                /* The icon is a box of its own, so its middle lines up with the middle of the text. */
-                .row.secondary ha-icon {
-                    --mdc-icon-size: 16px;
-                    flex: 0 0 auto;
-                    width: 16px;
-                    height: 16px;
-                    display: flex;
-                    align-items: center;
-                    justify-content: center;
+                /* Every status of the language in one cell, all but the package's own hidden, so the cell is as wide as the
+                   longest and the statuses start together. It gives way only when nothing else can. */
+                .status-cell {
+                    flex: 0 1 auto;
+                    min-width: 0;
+                    display: inline-grid;
                 }
 
-                /* The code and its QR button sit at the end of the pickup line, the code covered until it is asked for. */
+                .status-cell > * {
+                    grid-area: 1 / 1;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                    white-space: nowrap;
+                    font-weight: 600;
+                }
+
+                .status-cell > [aria-hidden] {
+                    visibility: hidden;
+                }
+
+                /* The full time, or on a narrow card the short one. The other stays measurable, out of the way. */
+                .when {
+                    position: relative;
+                    flex: none;
+                    min-width: var(--pt-when, auto);
+                    text-align: end;
+                    color: var(--secondary-text-color);
+                    font-variant-numeric: tabular-nums;
+                    white-space: nowrap;
+                }
+
+                .when .short,
+                .short-time .when .full {
+                    position: absolute;
+                    inset-inline-end: 0;
+                    visibility: hidden;
+                }
+
+                .short-time .when .short {
+                    position: static;
+                    visibility: visible;
+                }
+
+                /* A line of the package: a 16 px icon in the column of the status icon, and the text beside it. */
+                .line {
+                    display: flex;
+                    align-items: flex-start;
+                    gap: 8px;
+                    min-width: 0;
+                    font-size: 12px;
+                    line-height: 16px;
+                    color: var(--secondary-text-color);
+                }
+
+                .line > ha-icon {
+                    --mdc-icon-size: 16px;
+                    flex: none;
+                    display: flex;
+                    justify-content: center;
+                    width: 20px;
+                }
+
+                .line .text {
+                    flex: 1 1 auto;
+                    min-width: 0;
+                    color: var(--primary-text-color);
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                    white-space: nowrap;
+                }
+
+                .wrap .line .text {
+                    white-space: normal;
+                    overflow-wrap: anywhere;
+                }
+
+                /* The code and its QR button sit at the end of the line, the code covered until it is asked for. */
                 .pickup {
-                    margin-inline-start: auto;
-                    flex: 0 0 auto;
+                    flex: none;
                     display: inline-flex;
                     align-items: center;
                     gap: 6px;
+                    margin-inline-start: auto;
                 }
 
                 .shelf {
                     white-space: nowrap;
+                    color: var(--primary-text-color);
                 }
 
                 .code {
-                    cursor: default;
                     display: inline-flex;
                     align-items: center;
                     gap: 2px;
+                    color: var(--primary-text-color);
                     font-variant-numeric: tabular-nums;
                     letter-spacing: 0.02em;
+                    white-space: nowrap;
                 }
 
                 .code ha-icon {
                     --mdc-icon-size: 14px;
-                    width: 14px;
-                    height: 14px;
+                    display: flex;
                 }
 
-                /* A code that covers again when clicked shows it can be clicked, one shown always doesn't. */
+                .code.covered {
+                    color: var(--secondary-text-color);
+                }
+
                 .code.toggles {
                     cursor: pointer;
                 }
 
-                .code.covered {
-                    opacity: 0.7;
+                @media (hover: hover) {
+                    .code.toggles:hover {
+                        color: var(--primary-text-color);
+                    }
                 }
 
-                .code.covered:hover {
-                    opacity: 1;
-                }
-
-                /* A bit taller than the line, without making it taller, so it is easier to hit. */
-                .qr-button {
+                .icon-button {
+                    flex: none;
                     display: inline-flex;
                     align-items: center;
                     justify-content: center;
-                    width: 28px;
-                    height: 20px;
-                    margin: -2px 0;
+                    width: 32px;
+                    height: 32px;
                     padding: 0;
-                    /* Not the divider colour, which is also the highlight of a package under the pointer. */
-                    border: 1px solid var(--secondary-text-color, currentColor);
-                    border-radius: 4px;
+                    border: 0;
+                    border-radius: 50%;
                     background: none;
-                    color: var(--primary-text-color);
+                    color: var(--secondary-text-color);
                     cursor: pointer;
+                    --mdc-icon-size: 20px;
                 }
 
-                .qr-button:hover {
-                    background: var(--secondary-background-color, transparent);
+                .icon-button ha-icon {
+                    display: flex;
                 }
 
-                .qr-button ha-icon {
-                    --mdc-icon-size: 14px;
-                    width: 14px;
-                    height: 14px;
+                /*
+                 * The QR button stands 2 px out of the line's end and reaches over the lines around it, so the line keeps
+                 * its 16 px. On a row that lights, its hover is the smaller disc on the stronger tint.
+                 */
+                .qr-button {
+                    margin: -8px -2px -8px 0;
+                    background-clip: content-box;
+                    padding: 2px;
+                }
+
+                @media (hover: hover) {
+                    .qr-button:hover {
+                        color: var(--primary-text-color);
+                        background-color: color-mix(in srgb, var(--primary-text-color) 24%, transparent);
+                    }
+
+                    .qr-close:hover {
+                        color: var(--primary-text-color);
+                        background-color: color-mix(in srgb, var(--primary-text-color) 12%, transparent);
+                    }
                 }
 
                 dialog.qr {
@@ -1352,8 +1331,8 @@ export class PackageTrackerCard extends LitElement {
                     display: flex;
                     align-items: center;
                     justify-content: center;
-                    min-height: 44px;
-                    padding: 0 44px;
+                    min-height: 40px;
+                    padding: 0 40px;
                     margin-bottom: 12px;
                 }
 
@@ -1368,21 +1347,8 @@ export class PackageTrackerCard extends LitElement {
                     position: absolute;
                     top: 0;
                     right: -12px;
-                    display: flex;
-                    align-items: center;
-                    justify-content: center;
-                    width: 44px;
-                    height: 44px;
-                    padding: 0;
-                    border: 0;
-                    border-radius: 50%;
-                    background: none;
-                    color: inherit;
-                    cursor: pointer;
-                }
-
-                .qr-close:hover {
-                    background: var(--divider-color, transparent);
+                    width: 40px;
+                    height: 40px;
                 }
 
                 /* White around the code whatever the theme, as scanners need it. */
@@ -1411,57 +1377,44 @@ export class PackageTrackerCard extends LitElement {
                     text-align: center;
                 }
 
-                /* Long texts are cut short, or wrap in full with wrap_text. */
-                .text-content {
-                    min-width: 0;
-                    white-space: nowrap;
-                    overflow: hidden;
-                    text-overflow: ellipsis;
-                }
-
-                .wrap .text-content {
-                    white-space: normal;
-                    overflow-wrap: anywhere;
-                }
-
                 /* The status colours the icon, the bar and the status text of a package. */
-                .item {
-                    color: var(--primary-text-color);
+                .status-1 .state,
+                .status-2 .state,
+                .status-1 .progress,
+                .status-2 .progress {
+                    color: var(--info-color, #039be5);
                 }
 
-                .status-1,
-                .status-2 {
-                    color: var(--info-color, cornflowerblue);
-                }
-
-                .status-3,
-                .status-4 {
+                .status-3 .state,
+                .status-4 .state,
+                .status-3 .progress,
+                .status-4 .progress {
                     color: var(--state-icon-color, #44739e);
                 }
 
-                .status-5 {
+                .status-5 .state,
+                .status-5 .progress {
                     color: var(--success-color, #43a047);
                 }
 
-                .status-0 {
+                .status-0 .state,
+                .status-0 .progress {
                     color: var(--secondary-text-color);
                 }
 
-                .status-6,
-                .status-7 {
+                .status-6 .state,
+                .status-7 .state,
+                .status-6 .progress,
+                .status-7 .progress {
                     color: var(--error-color, #db4437);
                 }
 
-                .item .number,
-                .item .text-content {
-                    color: var(--primary-text-color);
-                }
-
-                .status-0 .number {
-                    color: var(--secondary-text-color);
+                @media (prefers-reduced-motion: reduce) {
+                    .steps span {
+                        transition: none;
+                    }
                 }
             `,
-            fadeStyles,
         ];
     }
 }

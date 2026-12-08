@@ -70,341 +70,87 @@ beforeEach(() => {
     document.body.innerHTML = "";
 });
 
-describe("the card's height", () => {
-    it.each([
-        ["its content", undefined, {}, ""],
-        ["a fixed height", undefined, { height: 300 }, "height: 300px"],
-        ["a maximum height", undefined, { max_height: 400 }, "max-height: 400px"],
-        [
-            "the mode chosen over the heights it has",
-            undefined,
-            { height_mode: "max" as const, height: 300, max_height: 400 },
-            "max-height: 400px",
-        ],
-        ["grid rows in a sections view", "grid", { height: 300, grid_options: { rows: 6 } }, "height: 100%"],
-        ["the mode when the grid rows are automatic", "grid", { height: 300, grid_options: { rows: "auto" } }, "height: 300px"],
-    ])("sizes itself by %s", async (_name, layout, extra, style) => {
-        const element = await card(hass(), extra, layout);
-        expect(shadow(element).querySelector("ha-card")?.getAttribute("style") ?? "").toBe(style);
+describe("the card's size", () => {
+    it("leaves its rows to its content in a sections view unless it has rows of its own", async () => {
+        const element = await card(hass());
+        expect(element.getGridOptions()).toEqual({ columns: 12, min_columns: 9, min_rows: 3 });
+        const taller = await card(hass(), { rows: 7 });
+        expect(taller.getGridOptions()).toMatchObject({ rows: 7, min_rows: 3 });
     });
-
-    const ONLY_NUMBER = {
-        show_progress: false,
-        show_latest_event: false,
-        show_latest_event_message: false,
-        show_latest_event_location: false,
-        show_origin: false,
-        show_destination: false,
-        show_pickup: false,
-    };
-
-    // 26 for the card's edges, 41 for the title, 12 for the package's padding, its number's line, its progress line with
-    // 6 around it, and 16 a line, by the class of the width of the card's content.
-    it.each<[string, Record<string, unknown>, number | undefined, number, number]>([
-        ["the default config on a whole section", {}, undefined, 162, 3],
-        ["a title on a whole section", { title: "Paketit" }, undefined, 203, 4],
-        ["the details line on a whole section", { show_details: true }, undefined, 178, 3],
-        ["the status without the bar on a whole section", { show_progress: false }, undefined, 158, 3],
-        ["neither the bar nor the status on a whole section", { show_progress: false, show_latest_event: false }, undefined, 134, 3],
-        ["only the package's number on a whole section", ONLY_NUMBER, undefined, 70, 2],
-        ["the default config on 11 columns", { grid_options: { columns: 11 } }, undefined, 197, 4],
-        ["a title on 9 columns", { title: "Paketit", grid_options: { columns: 9 } }, undefined, 238, 4],
-        ["the bar without the status on 9 columns", { show_latest_event: false, grid_options: { columns: 9 } }, undefined, 175, 3],
-        ["the older layout options' columns", { layout_options: { grid_columns: 3 } }, undefined, 197, 4],
-        ["the default config measured 240 px wide", {}, 264, 197, 4],
-        ["the default config measured 171 px wide", {}, 195, 197, 4],
-        ["the default config measured 170 px wide", {}, 194, 242, 4],
-        ["a title measured 150 px wide", { title: "Paketit" }, 174, 283, 5],
-        ["one way measured 150 px wide", { direction: "incoming" }, 174, 225, 4],
-        ["the status without the bar measured 150 px wide", { show_progress: false }, 174, 232, 4],
-        ["the bar without the status measured 150 px wide", { show_latest_event: false }, 174, 208, 4],
-        ["one way on a whole section", { direction: "incoming" }, undefined, 162, 3],
-        ["one way on 9 columns", { direction: "incoming", grid_options: { columns: 9 } }, undefined, 197, 4],
-        ["the status without the bar on 9 columns", { show_progress: false, grid_options: { columns: 9 } }, undefined, 187, 4],
-        ["nine columns measured wider than they promise, which counts the columns", { grid_options: { columns: 9 } }, 400, 197, 4],
-    ])("is never held lower than the title and one whole package need, with %s", async (_name, extra, width, minimum, rows) => {
-        const element = await card(hass(), { ...extra, height: 50 } as Partial<PackageTrackerCardConfig>);
-        if (width) {
-            measured(element, width);
-            await element.updateComplete;
-        }
-        expect(element.getGridOptions()).toMatchObject({ rows: "auto", min_columns: 9, min_rows: rows });
-        expect(shadow(element).querySelector("ha-card")?.getAttribute("style")).toBe(`height: ${minimum}px`);
-    });
-
-    // The last line is the destination's, or the pickup code's when the message line doesn't carry the code: it is there
-    // whenever the configuration lets either show, so the minimum counts it then. 98 px for the card without its lines.
-    it.each<[string, boolean, boolean, boolean, "hidden" | "always" | "toggle", number]>([
-        ["the message and the destination", true, true, true, "hidden", 130],
-        ["the message alone", true, false, false, "hidden", 114],
-        ["the message carrying the code", true, false, false, "always", 114],
-        ["the message carrying the code shown when clicked", true, false, false, "toggle", 114],
-        ["the destination alone", false, true, true, "hidden", 114],
-        ["the pickup deadline alone", false, false, true, "hidden", 114],
-        ["the place alone", false, true, false, "hidden", 114],
-        ["neither", false, false, false, "hidden", 98],
-        ["only the code, always shown", false, false, false, "always", 114],
-        ["only the code, shown when clicked", false, false, false, "toggle", 114],
-        ["the destination carrying the code", false, true, true, "always", 114],
-    ])("counts the destination line with %s", async (_name, message, place, time, code, minimum) => {
-        const element = await card(hass(), {
-            height: 50,
-            show_latest_event_location: false,
-            show_origin: false,
-            show_latest_event_message: message,
-            show_destination: place,
-            show_pickup: time,
-            pickup_code: code,
-        });
-        expect(shadow(element).querySelector("ha-card")?.getAttribute("style")).toBe(`height: ${minimum}px`);
-    });
-
-    /**
-     * Lays the card out with a clientWidth of `width`, 12 px of padding a side, so its content is `width` − 24 px wide, and
-     * measures it.
-     */
-    function measured(element: PackageTrackerCard, width: number): void {
-        const haCard = shadow(element).querySelector("ha-card") as HTMLElement;
-        Object.defineProperty(haCard, "clientWidth", { value: width, configurable: true });
-        vi.spyOn(window, "getComputedStyle").mockReturnValue({ paddingLeft: "12px", paddingRight: "12px" } as CSSStyleDeclaration);
-        (element as unknown as { measureWidth(): void }).measureWidth();
-        vi.restoreAllMocks();
-    }
-
-    it("keeps the title to one line, with the whole of it as a tooltip, only while held", async () => {
-        const held = shadow(await card(hass(), { title: "Paketit", height: 300 }));
-        expect(held.querySelector("ha-card")?.classList.contains("held")).toBe(true);
-        expect(held.querySelector(".header")?.getAttribute("title")).toBe("Paketit");
-        const free = shadow(await card(hass(), { title: "Paketit" }));
-        expect(free.querySelector("ha-card")?.classList.contains("held")).toBe(false);
-        expect(free.querySelector(".header")?.hasAttribute("title")).toBe(false);
-    });
-
-    /**
-     * Lays the card out with its top at 0 and its last part ending at `bottom`, drawn at `scale` as a dialog opening draws
-     * it, and fills its rows.
-     */
-    async function filledRows(element: PackageTrackerCard, bottom: number, scale = 1): Promise<string> {
-        const root = shadow(element);
-        const haCard = root.querySelector("ha-card") as HTMLElement;
-        Object.defineProperty(haCard, "clientWidth", { value: 460, configurable: true });
-        haCard.getBoundingClientRect = () => ({ top: 0, width: 460 * scale }) as DOMRect;
-        const last = (root.querySelector(".list")?.lastElementChild ?? root.querySelector(".message")) as HTMLElement;
-        last.getBoundingClientRect = () => ({ bottom: bottom * scale }) as DOMRect;
-        vi.spyOn(window, "getComputedStyle").mockReturnValue({
-            paddingBottom: "12px",
-            borderBottomWidth: "1px",
-            width: "460px",
-        } as CSSStyleDeclaration);
-        (element as unknown as { fillRows(): void }).fillRows();
-        vi.restoreAllMocks();
-        await element.updateComplete;
-        // The height alone; the spare room carried alongside it has a test of its own.
-        return (haCard.getAttribute("style") ?? "").replace(/; --package-tracker-spare: \d+px$/, "");
-    }
 
     it.each([
-        [
-            "between the title and the list, what a whole row leaves over",
-            { title: "Paketit" },
-            150,
-            "min-height: 184px; --package-tracker-spare: 21px",
-        ],
-        ["half of it above the list without a title, centring it", {}, 150, "min-height: 184px; --package-tracker-spare: 10px"],
-        ["nothing with half rows when the content ends on a half row", { row_step: "half" }, 139, "min-height: 152px"],
-    ])("puts %s", async (_name, extra, bottom, style) => {
-        const element = await card(hass(), extra as Partial<PackageTrackerCardConfig>, "grid");
-        const haCard = shadow(element).querySelector("ha-card") as HTMLElement;
-        await filledRows(element, bottom);
-        expect(haCard.getAttribute("style")).toBe(style);
+        ["follows its content outside a sections view, its list six rows at most", undefined, {}, "--pt-list: 384px", "follows"],
+        ["follows its content with the list's rows from its config", undefined, { list_rows: 2 }, "--pt-list: 128px", "follows"],
+        ["is held to its own rows in pixels outside a sections view", undefined, { rows: 7 }, "height: 440px", "held"],
+        ["is held to its own height in pixels", undefined, { height: 240 }, "height: 240px", "held"],
+        ["follows its content in a sections view", "grid", {}, "--pt-list: 384px", "follows"],
+        ["follows its content in a cell set to follow its card", "grid", { grid_options: { rows: "auto" } }, "--pt-list: 384px", "follows"],
+        ["fills its cell on rows set in the layout tab", "grid", { grid_options: { rows: 8 } }, "height: 100%", "held"],
+        ["fills its cell on rows set in the layout tab's older form", "grid", { layout_options: { grid_rows: 8 } }, "height: 100%", "held"],
+    ])("%s", async (_name, layout, extra, style, mode) => {
+        const element = await card(hass(), extra as Partial<PackageTrackerCardConfig>, layout);
+        const box = shadow(element).querySelector("ha-card")!;
+        expect(box.getAttribute("style")).toBe(style);
+        expect(box.classList.contains(mode)).toBe(true);
     });
 
-    // The content is 120.4 px, a fraction over two rows, and then 216 px drawn at 0.8.
-    it.each([
-        ["a fraction of a pixel over a row, on the next one", 107.4, 1, "min-height: 184px; --package-tracker-spare: 63px"],
-        ["drawn scaled, in the layout's pixels", 203, 0.8, "min-height: 248px; --package-tracker-spare: 32px"],
-    ])("ends %s", async (_name, bottom, scale, style) => {
-        const element = await card(hass(), { title: "Paketit" }, "grid");
-        const haCard = shadow(element).querySelector("ha-card") as HTMLElement;
-        await filledRows(element, bottom, scale);
-        expect(haCard.getAttribute("style")).toBe(style);
+    it("sets no height of its own outside a sections view, where there are no rows to end on", async () => {
+        const element = await card(hass(), {}, "");
+        element["fillRows"]();
+        expect((shadow(element).querySelector("ha-card") as HTMLElement).style.minHeight).toBe("");
     });
 
-    // Held to 300 px, the room left over is spread as on filled rows while it is less than a row, and otherwise left under
-    // the list. A scrolled list counts at its whole length.
-    it.each<[string, Record<string, unknown>, number, number, string]>([
-        ["a little room under the title", { title: "Paketit" }, 260, 0, "height: 300px; --package-tracker-spare: 27px"],
-        ["a little room around the list without a title", {}, 260, 0, "height: 300px; --package-tracker-spare: 13px"],
-        ["a row or more under the list", { title: "Paketit" }, 200, 0, "height: 300px"],
-        ["nothing for a scrolled list longer than the card", { title: "Paketit" }, 280, 100, "height: 300px"],
-    ])("held to a height, spreads %s", async (_name, extra, bottom, scrolled, style) => {
-        const element = await card(hass(), { ...extra, height: 300 } as Partial<PackageTrackerCardConfig>, "grid");
-        const root = shadow(element);
-        const haCard = root.querySelector("ha-card") as HTMLElement;
-        Object.defineProperty(haCard, "clientWidth", { value: 460, configurable: true });
-        haCard.getBoundingClientRect = () => ({ top: 0, width: 460, height: 300 }) as DOMRect;
-        const list = root.querySelector(".list") as HTMLElement;
-        Object.defineProperty(list, "scrollTop", { value: scrolled, configurable: true });
-        (list.lastElementChild as HTMLElement).getBoundingClientRect = () => ({ bottom }) as DOMRect;
-        vi.spyOn(window, "getComputedStyle").mockReturnValue({
-            paddingBottom: "12px",
-            borderBottomWidth: "1px",
-            width: "460px",
-        } as CSSStyleDeclaration);
-        (element as unknown as { fillRows(): void }).fillRows();
-        vi.restoreAllMocks();
-        await element.updateComplete;
-        expect(haCard.getAttribute("style")).toBe(style);
+    it("counts its list full in a masonry view, or the height it is held to", async () => {
+        expect((await card(hass())).getCardSize()).toBe(12);
+        expect((await card(hass(), { rows: 4 })).getCardSize()).toBe(5);
     });
 
-    // A card is 64k − 8 px tall on k rows: its last part's end, its bottom padding and its border, rounded up.
-    it.each<[string, string | undefined, Record<string, unknown>, number, string]>([
-        ["to the next row", "grid", {}, 150, "min-height: 184px"],
-        ["staying on a row it ends on", "grid", {}, 171, "min-height: 184px"],
-        ["not outside a sections view", undefined, {}, 150, ""],
-        ["not when held to a height", "grid", { height: 300 }, 150, "height: 300px"],
-        ["not when held by rows", "grid", { grid_options: { rows: 6 } }, 150, "height: 100%"],
-        ["up to a limit, under it", "grid", { max_height: 400 }, 150, "max-height: 376px; min-height: 184px"],
-        [
-            "up to a limit, over it, on the limit rounded down to the rows",
-            "grid",
-            { max_height: 400 },
-            600,
-            "max-height: 376px; min-height: 376px",
-        ],
-        ["up to a limit as set outside a sections view", undefined, { max_height: 400 }, 150, "max-height: 400px"],
-    ])("ends on a whole row %s", async (_name, layout, extra, bottom, style) => {
-        expect(await filledRows(await card(hass(), extra as Partial<PackageTrackerCardConfig>, layout), bottom)).toBe(style);
+    it("keeps its texts to one line only while held, so wrap_text has no say then", async () => {
+        const follows = shadow(await card(hass(), { wrap_text: true }));
+        expect(follows.querySelector("ha-card")?.classList.contains("wrap")).toBe(true);
+        const held = shadow(await card(hass(), { wrap_text: true, rows: 4 }));
+        expect(held.querySelector("ha-card")?.classList.contains("wrap")).toBe(false);
     });
 
-    it("ends on a whole row with nothing to track, and gives back the rows its packages took", async () => {
-        const element = await card(hass(), { title: "Paketit" }, "grid");
-        expect(await filledRows(element, 290)).toBe("min-height: 312px");
-        element.hass = hass({ [POSTI]: [], [MATKAHUOLTO]: [] });
-        await element.updateComplete;
-        expect(shadow(element).querySelector(".list")?.lastElementChild?.className).toBe("empty");
-        expect(await filledRows(element, 90)).toBe("min-height: 120px");
+    it("fades its list's edges, and hides the scrollbar only with hide_scrollbar", async () => {
+        const shown = shadow(await card(hass())).querySelector(".list");
+        expect([shown?.classList.contains("fades"), shown?.classList.contains("scroll-hidden")]).toEqual([true, false]);
+        const hidden = shadow(await card(hass(), { hide_scrollbar: true })).querySelector(".list");
+        expect([hidden?.classList.contains("fades"), hidden?.classList.contains("scroll-hidden")]).toEqual([true, true]);
     });
 
-    it("is measured again when it comes back to the page, such as from another view", async () => {
-        const watched = new Set<Element>();
-        let measured = 0;
-        vi.stubGlobal(
-            "ResizeObserver",
-            class {
-                observe(target: Element) {
-                    watched.add(target);
-                }
-                unobserve(target: Element) {
-                    watched.delete(target);
-                }
-                disconnect() {
-                    watched.clear();
-                }
-            },
+    it("refuses the removed options by name, rows, height and list_rows out of range, and options of the wrong type", () => {
+        const element = document.createElement("package-tracker-card") as PackageTrackerCard;
+        const config = (extra: Record<string, unknown>) =>
+            ({ type: "custom:package-tracker-card", entity: POSTI, ...extra }) as PackageTrackerCardConfig;
+        expect(() => element.setConfig(config({ height_mode: "max", max_height: 300 }))).toThrow(/in use, height_mode, max_height\./);
+        expect(() => element.setConfig(config({ row_step: "half" }))).toThrow(/in use, row_step\./);
+        expect(() => element.setConfig(config({ scroll_indicator: "fade" }))).toThrow(/in use, scroll_indicator\./);
+        expect(() => element.setConfig(config({ height: 180 }))).toThrow(
+            translate(browserLanguage(), "common.invalid_height").replace("{min}", "184"),
         );
-        vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
-            measured++;
-            callback(0);
-            return measured;
-        });
-        try {
-            const element = await card(hass(), {}, "grid");
-            const haCard = shadow(element).querySelector("ha-card");
-            expect(watched.has(haCard!)).toBe(true);
-            element.remove();
-            expect(watched.size).toBe(0);
-            const before = measured;
-            document.body.append(element);
-            await element.updateComplete;
-            expect(watched.has(shadow(element).querySelector("ha-card")!)).toBe(true);
-            expect(measured).toBeGreaterThan(before);
-        } finally {
-            vi.unstubAllGlobals();
+        expect(() => element.setConfig(config({ height: 240 }))).not.toThrow();
+        for (const value of [0, 1.5, "2"]) {
+            expect(() => element.setConfig(config({ list_rows: value }))).toThrow(translate(browserLanguage(), "common.invalid_list_rows"));
         }
-    });
-
-    it("ends on a whole row with only the message about a missing sensor", async () => {
-        const element = await card(hass({}), {}, "grid");
-        expect(shadow(element).querySelector(".message")).not.toBeNull();
-        expect(await filledRows(element, 40)).toBe("min-height: 56px");
-    });
-
-    it("puts the title first and the packages in the list after it", async () => {
-        const root = shadow(await card(hass(), { title: "Paketit", height_mode: "fixed", height: 200 }));
-        expect([...(root.querySelector("ha-card")?.children ?? [])].map((child) => child.classList[0])).toEqual(["header", "list"]);
-        expect([...(root.querySelector(".list")?.children ?? [])].map((child) => child.classList[0])).toEqual(["item"]);
-    });
-
-    it.each([
-        ["held to a height", undefined, { height: 300 }, ["fade-bottom"]],
-        ["held up to a limit", undefined, { max_height: 300 }, ["fade-bottom"]],
-        ["held by rows in a sections view", "grid", { grid_options: { rows: 4 } }, ["fade-bottom"]],
-        [
-            "held to a height with automatic rows in a sections view",
-            "grid",
-            { height: 300, grid_options: { rows: "auto" } },
-            ["fade-bottom"],
-        ],
-        ["held by the older layout options' rows in a sections view", "grid", { layout_options: { grid_rows: 4 } }, ["fade-bottom"]],
-        ["never in auto", undefined, {}, []],
-        ["never in auto with automatic rows in a sections view", "grid", { grid_options: { rows: "auto" } }, []],
-        ["never by grid rows outside a sections view", undefined, { grid_options: { rows: 4 } }, []],
-    ])("fades the bottom edge of a list that runs past it when %s", async (_name, layout, extra, expected) => {
-        const element = await card(hass(), extra, layout);
-        const list = shadow(element).querySelector(".list") as HTMLElement;
-        Object.defineProperty(list, "scrollHeight", { value: 600, configurable: true });
-        Object.defineProperty(list, "clientHeight", { value: 200, configurable: true });
-        element.requestUpdate();
-        await element.updateComplete;
-        expect(["fade-top", "fade-bottom"].filter((name) => list.classList.contains(name))).toEqual(expected);
-    });
-
-    it("lets go of the list's fade when the card goes from held to auto, and fades it again when held again", async () => {
-        const element = await card(hass(), { height: 300 });
-        const list = shadow(element).querySelector(".list") as HTMLElement;
-        Object.defineProperty(list, "scrollHeight", { value: 600, configurable: true });
-        Object.defineProperty(list, "clientHeight", { value: 200, configurable: true });
-        element.requestUpdate();
-        await element.updateComplete;
-        expect([...list.classList].filter((name) => name.startsWith("fade"))).toEqual(["fades", "fade-bottom"]);
-        element.setConfig({ type: "custom:package-tracker-card", entity: [POSTI, MATKAHUOLTO] } as never);
-        await element.updateComplete;
-        expect([...list.classList].filter((name) => name.startsWith("fade"))).toEqual([]);
-        element.setConfig({ type: "custom:package-tracker-card", entity: [POSTI, MATKAHUOLTO], height: 300 } as never);
-        await element.updateComplete;
-        expect([...list.classList].filter((name) => name.startsWith("fade"))).toEqual(["fades", "fade-bottom"]);
-    });
-
-    it("refuses a height that isn't a positive number of pixels, and an unknown height mode, with an error about the height", () => {
-        const element = document.createElement("package-tracker-card") as PackageTrackerCard;
-        const config = (extra: Record<string, unknown>) => ({ type: "custom:package-tracker-card", entity: POSTI, ...extra }) as never;
-        const error = translate(browserLanguage(), "common.invalid_height");
-        expect(error).toMatch(/^Invalid height\./);
-        for (const value of ["300px", 0, -10]) {
-            expect(() => element.setConfig(config({ max_height: value }))).toThrow(error);
-            expect(() => element.setConfig(config({ height: value }))).toThrow(error);
+        expect(() => element.setConfig(config({ list_rows: 1 }))).not.toThrow();
+        const error = translate(browserLanguage(), "common.invalid_rows").replace("{min}", "3");
+        for (const value of [2, 3.5, "4", 0]) {
+            expect(() => element.setConfig(config({ rows: value }))).toThrow(error);
         }
-        expect(() => element.setConfig(config({ height_mode: "tall" }))).toThrow(error);
-        // Left empty in YAML, each is unset.
-        expect(() => element.setConfig(config({ height_mode: null, height: null, max_height: null }))).not.toThrow();
-    });
-
-    it("refuses a row step other than whole or half rows, with an error about the rounding", () => {
-        const element = document.createElement("package-tracker-card") as PackageTrackerCard;
-        const config = (extra: Record<string, unknown>) => ({ type: "custom:package-tracker-card", entity: POSTI, ...extra }) as never;
-        const error = translate(browserLanguage(), "common.invalid_row_step");
-        expect(error).toMatch(/^Invalid rounding\./);
-        expect(() => element.setConfig(config({ row_step: "quarter" }))).toThrow(error);
-        expect(() => element.setConfig(config({ row_step: "half" }))).not.toThrow();
-        expect(() => element.setConfig(config({ row_step: null }))).not.toThrow();
+        // Left empty in YAML, it is unset.
+        expect(() => element.setConfig(config({ rows: null }))).not.toThrow();
+        expect(() => element.setConfig(config({ rows: 3 }))).not.toThrow();
+        for (const extra of [{ hide_scrollbar: "true" }, { title: 5 }, { icon: 5 }]) {
+            expect(() => element.setConfig(config(extra))).toThrow(translate(browserLanguage(), "common.invalid_configuration"));
+        }
     });
 });
 
 describe("the list of packages", () => {
     it("shows a package with its number, status and places", async () => {
         const root = shadow(await card(hass()));
-        expect(root.querySelectorAll(".item")).toHaveLength(1);
+        expect(root.querySelectorAll(".pkg")).toHaveLength(1);
         expect(root.querySelector(".number")?.textContent).toContain("JJFI0001");
         expect(root.textContent).toContain("Odottaa");
         expect(root.textContent).toContain("Example Shop");
@@ -414,13 +160,13 @@ describe("the list of packages", () => {
     it("gathers the packages of every sensor it was given", async () => {
         const other: Shipment = { ...WAITING, shipment_number: "MH-2", status: 3 };
         const root = shadow(await card(hass({ [POSTI]: [WAITING], [MATKAHUOLTO]: [other] })));
-        expect(root.querySelectorAll(".item")).toHaveLength(2);
+        expect(root.querySelectorAll(".pkg")).toHaveLength(2);
     });
 
     it("lists at most as many as max_events asks for", async () => {
         const packages = [1, 2, 3, 4].map((n) => ({ ...WAITING, shipment_number: `P${n}` }));
         const root = shadow(await card(hass({ [POSTI]: packages }), { max_events: 2 }));
-        expect(root.querySelectorAll(".item")).toHaveLength(2);
+        expect(root.querySelectorAll(".pkg")).toHaveLength(2);
     });
 
     it("lists only the statuses asked for, before counting them against max_events", async () => {
@@ -441,17 +187,18 @@ describe("the list of packages", () => {
         ["tracking_link", { tracking_link: null }],
     ])("takes an empty %s as the default", async (_what, config) => {
         const root = shadow(await card(hass(), config as never));
-        expect(root.querySelectorAll(".item.clickable")).toHaveLength(1);
+        expect(root.querySelectorAll(".pkg.clickable")).toHaveLength(1);
     });
 
     it("lists every status when the list of them is empty", async () => {
         const root = shadow(await card(hass(), { statuses: [] }));
-        expect(root.querySelectorAll(".item")).toHaveLength(1);
+        expect(root.querySelectorAll(".pkg")).toHaveLength(1);
     });
 
-    it("says there is nothing to track when no package has the statuses asked for", async () => {
+    it("lists nothing, and counts nothing on its way, when no package has the statuses asked for", async () => {
         const root = shadow(await card(hass(), { statuses: [5] }));
-        expect(root.querySelector(".no-packages")).not.toBeNull();
+        expect(root.querySelector(".list")).toBeNull();
+        expect([...root.querySelectorAll(".counts .pill")].map((pill) => pill.textContent?.trim())).toEqual(["0", "0"]);
     });
 
     it("leaves out a line the configuration hides", async () => {
@@ -462,7 +209,7 @@ describe("the list of packages", () => {
 
     it("gives every line that may be cut short its whole text as a tooltip", async () => {
         const root = shadow(await card(hass()));
-        const lines = [...root.querySelectorAll(".item .text-content")];
+        const lines = [...root.querySelectorAll(".pkg .text")];
         expect(lines.length).toBeGreaterThan(0);
         for (const line of lines) {
             expect(line.getAttribute("title")).toBe(line.textContent);
@@ -481,18 +228,25 @@ describe("the list of packages", () => {
 });
 
 describe("the title", () => {
+    it("is Paketit unless one is given", async () => {
+        expect(shadow(await card(hass())).querySelector(".look-title")?.textContent).toBe("Paketit");
+        expect(shadow(await card(hass(), { title: "Lähetykset" })).querySelector(".look-title")?.textContent).toBe("Lähetykset");
+    });
+
     it("is taken from name, as older versions documented it, unless a title is given too", async () => {
         const old = shadow(await card(hass(), { name: "Paketit" }));
-        expect(old.querySelector(".header")?.textContent).toContain("Paketit");
+        expect(old.querySelector(".look-title")?.textContent).toContain("Paketit");
         const both = shadow(await card(hass(), { name: "Paketit", title: "Lähetykset" }));
-        expect(both.querySelector(".header")?.textContent).toContain("Lähetykset");
+        expect(both.querySelector(".look-title")?.textContent).toContain("Lähetykset");
     });
 });
 
 describe("when there is nothing to track", () => {
-    it("says so", async () => {
+    it("says so with its counts, and shows its sensors instead of a list", async () => {
         const root = shadow(await card(hass({ [POSTI]: [], [MATKAHUOLTO]: [] })));
-        expect(root.querySelector(".no-packages")?.textContent).toContain("Ei seurattavia paketteja");
+        expect(root.querySelector(".list")).toBeNull();
+        expect([...root.querySelectorAll(".counts .pill")].map((pill) => pill.textContent?.trim())).toEqual(["0", "0"]);
+        expect(root.querySelectorAll(".sensors .sensor")).toHaveLength(2);
     });
 
     const NOW = Date.parse("2026-09-16T09:00:00Z");
@@ -549,7 +303,7 @@ describe("when there is nothing to track", () => {
                 ...(posti ? { [POSTI]: posti } : {}),
             };
             const root = shadow(await card({ locale: { language: "fi" }, states }));
-            const chips = [...root.querySelectorAll(".empty .chip")];
+            const chips = [...root.querySelectorAll(".sensor")];
             expect(chips.map((chip) => chip.getAttribute("title"))).toEqual([text, "Matkahuolto"]);
             expect(chips[0].classList.contains("down")).toBe(down);
             expect(chips[0].querySelector("ha-icon")?.getAttribute("icon")).toBe(down ? "mdi:alert-circle-outline" : "mdi:check");
@@ -562,19 +316,19 @@ describe("when there is nothing to track", () => {
         const states = { [POSTI]: sensor(POSTI, "unknown", { friendly_name: "Old name" }) };
         const formatEntityName = vi.fn(() => "Posti matti.meikalainen@example.com");
         const root = shadow(await card({ locale: { language: "fi" }, states, formatEntityName }, { entity: POSTI }));
-        expect(root.querySelector(".empty .chip")?.getAttribute("title")).toBe("Posti matti.meikalainen@example.com");
+        expect(root.querySelector(".sensor")?.getAttribute("title")).toBe("Posti matti.meikalainen@example.com");
         expect(formatEntityName).toHaveBeenCalledWith(states[POSTI], [{ type: "device" }, { type: "entity" }]);
     });
 
     it("names a sensor by its friendly name when Home Assistant composes none", async () => {
         const states = { [POSTI]: sensor(POSTI, "unknown", { friendly_name: "Posti" }) };
         const root = shadow(await card({ locale: { language: "fi" }, states, formatEntityName: () => "" }, { entity: POSTI }));
-        expect(root.querySelector(".empty .chip")?.getAttribute("title")).toBe("Posti");
+        expect(root.querySelector(".sensor")?.getAttribute("title")).toBe("Posti");
     });
 
     function chips(root: ShadowRoot): string[] {
-        return [...root.querySelectorAll(".chip")].map((chip) =>
-            [chip.querySelector(".chip-name")?.textContent, chip.querySelector(".chip-time")?.textContent].filter(Boolean).join(" "),
+        return [...root.querySelectorAll(".sensor")].map((chip) =>
+            [chip.querySelector(".sensor-name")?.textContent, chip.querySelector(".sensor-time")?.textContent].filter(Boolean).join(" "),
         );
     }
 
@@ -620,7 +374,7 @@ describe("when there is nothing to track", () => {
         try {
             const states = { [POSTI]: sensor(POSTI, "unknown", { friendly_name: "Posti", last_checked: "2026-09-16T08:59:30Z" }) };
             const element = await card({ locale: { language: "fi" }, states }, { entity: POSTI });
-            const line = () => shadow(element).querySelector(".chip")?.getAttribute("title");
+            const line = () => shadow(element).querySelector(".sensor")?.getAttribute("title");
             expect(line()).toBe("Posti · tarkistettu juuri nyt");
             vi.advanceTimersByTime(60_000);
             await element.updateComplete;
@@ -650,23 +404,13 @@ describe("when there is nothing to track", () => {
             };
             const root = shadow(await card({ locale: { language: "en" }, states }));
             expect(chips(root)).toEqual(["Posti 5 min", "Matkahuolto just now"]);
-            expect([...root.querySelectorAll(".chip")].map((chip) => chip.getAttribute("title"))).toEqual([
+            expect([...root.querySelectorAll(".sensor")].map((chip) => chip.getAttribute("title"))).toEqual([
                 "Posti · checked 5 min. ago",
                 "Matkahuolto · checked just now",
             ]);
         } finally {
             vi.useRealTimers();
         }
-    });
-
-    it.each([
-        ["on automatic rows", {}, undefined, false],
-        ["held by its own height", { height: 300 }, undefined, true],
-        ["held by rows", { grid_options: { rows: 6 } }, "grid", true],
-    ])("shows its icon, the bigger one when held: %s", async (_name, extra, layout, held) => {
-        const root = shadow(await card(hass({ [POSTI]: [], [MATKAHUOLTO]: [] }), extra as Partial<PackageTrackerCardConfig>, layout));
-        expect(root.querySelector(".empty-icon")).not.toBeNull();
-        expect(root.querySelector("ha-card")?.classList.contains("held")).toBe(held);
     });
 });
 
@@ -688,10 +432,10 @@ describe("show_sensors", () => {
             attributes: { friendly_name: "Matkahuolto" },
         };
         const root = shadow(await card(state, show === undefined ? {} : { show_sensors: show }));
-        // With nothing to list the sensors are chips, with their line as the tooltip, and above packages lines.
-        const named = [...root.querySelectorAll(".sensor, .chip")].map((el) => el.getAttribute("title") ?? el.textContent?.trim());
+        // The sensors are pills, with their line as the tooltip.
+        const named = [...root.querySelectorAll(".sensor")].map((el) => el.getAttribute("title"));
         expect(named).toEqual(lines);
-        expect(root.querySelectorAll(".item")).toHaveLength(listed ? 1 : 0);
+        expect(root.querySelectorAll(".pkg")).toHaveLength(listed ? 1 : 0);
     });
 });
 
@@ -705,9 +449,10 @@ describe("a sensor that doesn't answer", () => {
             attributes: { friendly_name: "Matkahuolto" },
         };
         const root = shadow(await card(state));
-        const list = root.querySelector(".list");
-        expect(list?.firstElementChild?.textContent?.trim()).toBe("Matkahuolto · ei käytettävissä");
-        expect(root.querySelectorAll(".item")).toHaveLength(1);
+        const sensors = root.querySelector(".sensors");
+        expect(sensors?.nextElementSibling?.classList.contains("list")).toBe(true);
+        expect([...root.querySelectorAll(".sensor")].map((pill) => pill.getAttribute("title"))).toEqual(["Matkahuolto · ei käytettävissä"]);
+        expect(root.querySelectorAll(".pkg")).toHaveLength(1);
     });
 
     it("is not named while every sensor answers", async () => {
@@ -728,12 +473,12 @@ describe("when the configuration is wrong", () => {
         const stub = (customElements.get("package-tracker-card") as unknown as typeof PackageTrackerCard).getStubConfig(state);
         expect(stub).toEqual({ entity: [] });
         const root = shadow(await card(state, stub as Partial<PackageTrackerCardConfig>));
-        expect(root.querySelector(".message")?.textContent?.trim()).toBe("Ei vielä seurantasensoreita. Lisää sensori kortin asetuksista.");
+        expect(root.querySelector(".message")?.textContent?.trim()).toBe(translate("fi", "common.no_entities"));
     });
 
     it("takes an empty max_events as no limit", async () => {
         const root = shadow(await card(hass(), { max_events: null as never }));
-        expect(root.querySelectorAll(".item")).toHaveLength(1);
+        expect(root.querySelectorAll(".pkg")).toHaveLength(1);
     });
 
     it.each([0, -1, 2.5])("refuses %s packages at most", (count) => {
@@ -761,29 +506,44 @@ describe("when the configuration is wrong", () => {
 
     it("still lists the packages of the sensors that are there", async () => {
         const root = shadow(await card(hass({ [POSTI]: [WAITING] }), { entity: [POSTI, "sensor.gone"] }));
-        expect(root.querySelectorAll(".item")).toHaveLength(1);
+        expect(root.querySelectorAll(".pkg")).toHaveLength(1);
     });
 });
 
 describe("how far a package has got", () => {
-    it("draws a bar and the time since it last moved", async () => {
+    const done = (root: ShadowRoot) => root.querySelectorAll(".steps .done").length;
+
+    it("shows its step of six, its status and the time it last moved, in full and short", async () => {
         const root = shadow(await card(hass()));
-        const bar = root.querySelector(".bar") as HTMLElement;
-        expect(bar.getAttribute("style")).toContain("width:8%");
-        expect(root.querySelector(".track")?.getAttribute("aria-valuenow")).toBe("8");
+        expect(root.querySelectorAll(".steps span")).toHaveLength(6);
+        expect(done(root)).toBe(1);
+        expect(root.querySelector(".steps")?.getAttribute("aria-valuenow")).toBe("1");
         expect(root.querySelector(".status-text")?.textContent?.trim()).toBe("Odottaa");
-        expect(root.querySelector(".when")?.textContent?.trim()).toMatch(/^2026-09-16 \d\d:\d\d$/);
+        expect(root.querySelector(".when .full")?.textContent?.trim()).toMatch(/^16\.9\.2026 \d{1,2}\.\d\d$/);
+        expect(root.querySelector(".when .short")?.textContent?.trim()).toBe("16.9.");
     });
 
-    it("fills the bar for a delivered package", async () => {
-        const delivered = { ...WAITING, status: 0 };
-        const root = shadow(await card(hass({ [POSTI]: [delivered] })));
-        expect((root.querySelector(".bar") as HTMLElement).getAttribute("style")).toContain("width:100%");
+    it("takes every step for a delivered or returned package, and none for an exception", async () => {
+        for (const [status, steps] of [
+            [0, 6],
+            [6, 6],
+            [7, 0],
+        ]) {
+            const root = shadow(await card(hass({ [POSTI]: [{ ...WAITING, status }] })));
+            expect(done(root)).toBe(steps);
+        }
+    });
+
+    it("keeps every status of the language in the status's cell, hidden, so the cell is as wide as the longest", async () => {
+        const root = shadow(await card(hass()));
+        const hidden = [...root.querySelectorAll(".status-cell > [aria-hidden]")].map((text) => text.textContent);
+        expect(hidden).toContain("Palautettu lähettäjälle");
+        expect(hidden).toHaveLength(8);
     });
 
     it("is left out when the configuration hides it", async () => {
         const root = shadow(await card(hass(), { show_progress: false, show_latest_event: false }));
-        expect(root.querySelector(".progress-row")).toBeNull();
+        expect(root.querySelector(".progress")).toBeNull();
     });
 });
 
@@ -802,7 +562,7 @@ describe("opening a package", () => {
         };
         const root = shadow(await card(hass({ [POSTI]: [WAITING], [MATKAHUOLTO]: [other] })));
 
-        const items = [...root.querySelectorAll(".item")] as HTMLElement[];
+        const items = [...root.querySelectorAll(".pkg")] as HTMLElement[];
         items.forEach((item) => item.dispatchEvent(new Event("click")));
 
         expect(opened).toEqual(["https://carrier.example.com/track/JJFI0001", "https://other.example.net/?parcel=70012345678"]);
@@ -825,7 +585,7 @@ describe("opening a package", () => {
     ])("stays put for a package with %s", async (_what, url) => {
         const openWindow = vi.spyOn(window, "open").mockImplementation(() => null);
         const root = shadow(await card(hass({ [POSTI]: [{ ...WAITING, tracking_url: url }] })));
-        const item = root.querySelector(".item") as HTMLElement;
+        const item = root.querySelector(".pkg") as HTMLElement;
 
         expect(item.classList.contains("clickable")).toBe(false);
         item.dispatchEvent(new Event("click"));
@@ -838,7 +598,7 @@ describe("the tracking_link setting", () => {
     it("opens the page from the number only, when asked to", async () => {
         const openWindow = vi.spyOn(window, "open").mockImplementation(() => null);
         const root = shadow(await card(hass(), { tracking_link: "number" }));
-        const item = root.querySelector(".item") as HTMLElement;
+        const item = root.querySelector(".pkg") as HTMLElement;
 
         expect(item.classList.contains("clickable")).toBe(false);
         item.dispatchEvent(new Event("click"));
@@ -857,7 +617,7 @@ describe("the tracking_link setting", () => {
 
         expect(number.getAttribute("role")).toBeNull();
         expect(number.getAttribute("tabindex")).toBeNull();
-        root.querySelector(".item")?.dispatchEvent(new Event("click"));
+        root.querySelector(".pkg")?.dispatchEvent(new Event("click"));
         number.dispatchEvent(new Event("click", { bubbles: true }));
         number.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
         expect(openWindow).not.toHaveBeenCalled();
@@ -895,20 +655,20 @@ describe("the destination line", () => {
 
     // The package's own line is the last of the secondary rows.
     const line = (root: ShadowRoot | DocumentFragment): Element => {
-        const rows = root.querySelectorAll(".row.secondary");
+        const rows = root.querySelectorAll(".line");
         return rows[rows.length - 1];
     };
 
     it("shows the pickup point and the deadline once a package is waiting", async () => {
         const root = shadow(await card(hass({ [POSTI]: [waiting()] })));
         expect(line(root).textContent).toContain("K-Market Keskusta, TAMPERE");
-        expect(line(root).textContent).toContain("Nouda viimeistään 2026-09-23");
+        expect(line(root).textContent).toContain("Nouda viimeistään 23.9.2026");
         expect(line(root).textContent).not.toContain("Arvio");
     });
 
     it("shows the estimate while the package is still on its way", async () => {
         const root = shadow(await card(hass({ [POSTI]: [waiting({ status: 3 })] })));
-        expect(line(root).textContent).toContain("Arvio 2026-09-17");
+        expect(line(root).textContent).toContain("Arvio 17.9.2026");
         expect(line(root).textContent).not.toContain("Nouda viimeistään");
     });
 
@@ -916,7 +676,7 @@ describe("the destination line", () => {
         // Posti gives no deadline, so there is simply no time to show.
         const root = shadow(await card(hass({ [POSTI]: [waiting({ pickup_deadline: null })] })));
         expect(line(root).textContent).toContain("K-Market Keskusta");
-        expect(line(root).textContent).not.toContain("2026-09-17");
+        expect(line(root).textContent).not.toContain("17.9.2026");
     });
 
     it("falls back to the destination when there is no pickup point", async () => {
@@ -1149,9 +909,9 @@ describe("which way a package goes", () => {
 
     function badges(root: ShadowRoot): Record<string, string> {
         return Object.fromEntries(
-            [...root.querySelectorAll(".item")].map((item) => [
+            [...root.querySelectorAll(".pkg")].map((item) => [
                 item.querySelector(".number")?.textContent ?? "",
-                item.querySelector(".badge.direction")?.textContent ?? "",
+                item.querySelector(".direction")?.getAttribute("title") ?? "",
             ]),
         );
     }
@@ -1159,25 +919,25 @@ describe("which way a package goes", () => {
     it("marks every package when the card lists both ways, one without a direction as incoming", async () => {
         const root = shadow(await card(hass({ [POSTI]: [WAITING, SENT] })));
         expect(badges(root)).toEqual({ JJFI0002: "Lähetetty", JJFI0001: "Saapuva" });
-        expect(root.querySelectorAll(".badge.source")).toHaveLength(2);
+        expect(root.querySelectorAll(".source")).toHaveLength(2);
     });
 
     it("marks every package when the card lists both ways, also when every package goes the same way", async () => {
         // The setting decides, not what the integrations happen to send at the moment.
         const root = shadow(await card(hass({ [POSTI]: [WAITING, COMING] })));
         expect(badges(root)).toEqual({ JJFI0001: "Saapuva", JJFI0003: "Saapuva" });
-        expect(root.querySelectorAll(".badge.source")).toHaveLength(2);
+        expect(root.querySelectorAll(".source")).toHaveLength(2);
     });
 
     it("lists only the packages going the chosen way, and marks none of them", async () => {
         const sent = shadow(await card(hass({ [POSTI]: [WAITING, SENT, COMING] }), { direction: "outgoing" }));
         expect(Object.keys(badges(sent))).toEqual(["JJFI0002"]);
-        expect(sent.querySelectorAll(".badge.direction")).toHaveLength(0);
+        expect(sent.querySelectorAll(".direction")).toHaveLength(0);
 
         document.body.innerHTML = "";
         const incoming = shadow(await card(hass({ [POSTI]: [WAITING, SENT, COMING] }), { direction: "incoming" }));
         expect(Object.keys(badges(incoming))).toEqual(["JJFI0001", "JJFI0003"]);
-        expect(incoming.querySelectorAll(".badge.direction")).toHaveLength(0);
+        expect(incoming.querySelectorAll(".direction")).toHaveLength(0);
     });
 
     it("lists at most max_events incoming packages and max_sent_events sent ones", async () => {
@@ -1189,11 +949,6 @@ describe("which way a package goes", () => {
         document.body.innerHTML = "";
         const both = shadow(await card(all, { max_events: 1, max_sent_events: 1 }));
         expect(Object.keys(badges(both))).toEqual(["JJFI0004", "JJFI0001"]);
-    });
-
-    it("sizes itself by the packages it lists", async () => {
-        const element = await card(hass({ [POSTI]: [WAITING, COMING, SENT] }), { max_events: 1, max_sent_events: 1 });
-        expect(element.getCardSize()).toBe(5);
     });
 
     it("names the recipient of a sent package where the sender would be, and never shows its code", async () => {
@@ -1213,7 +968,7 @@ describe("which way a package goes", () => {
     it("takes an empty max_sent_events as no limit", async () => {
         const sent2: Shipment = { ...SENT, shipment_number: "JJFI0004" };
         const root = shadow(await card(hass({ [POSTI]: [SENT, sent2] }), { max_sent_events: null as never }));
-        expect(root.querySelectorAll(".item")).toHaveLength(2);
+        expect(root.querySelectorAll(".pkg")).toHaveLength(2);
     });
 
     it("leaves the recipient out when the card hides the sender, and when the package doesn't name one", async () => {
@@ -1232,11 +987,6 @@ describe("which way a package goes", () => {
         const onShelf: Shipment = { ...SENT, status: 5, pickup_point: { name: "Example Service Point", compartment: "B12" } };
         const root = shadow(await card(hass({ [POSTI]: [onShelf] }), { pickup_code: "always" }));
         expect(root.querySelector(".shelf")).toBeNull();
-    });
-
-    it("sizes itself by the packages going the chosen way", async () => {
-        const element = await card(hass({ [POSTI]: [WAITING, SENT, COMING] }), { direction: "outgoing" });
-        expect(element.getCardSize()).toBe(3);
     });
 
     it("refuses a direction it doesn't know", () => {
@@ -1278,105 +1028,70 @@ describe("a counter shelf", () => {
     });
 });
 
-describe("the badges beside the number", () => {
-    const LONG: Shipment = { ...WAITING, shipment_number: "JJFI0002", latest_event_date: "2026-09-16T09:00:00Z" };
+describe("the header", () => {
+    const SENT: Shipment = { ...WAITING, shipment_number: "JJFI0002", direction: "outgoing", recipient: "Matti Meikäläinen" };
+    const DELIVERED: Shipment = { ...WAITING, shipment_number: "JJFI0003", status: 0 };
+    const counts = (root: ShadowRoot) => [...root.querySelectorAll(".counts .pill")].map((pill) => pill.textContent?.trim());
 
-    interface Widths {
-        /** The number at its longest word, and whole on one line. */
-        number: [number, number];
-        /** The badges at their narrowest, one above the other, and side by side. */
-        badges: [number, number];
-    }
-
-    /**
-     * Lays each package's number line out `line` px wide after a 24 px icon with 6 px gaps and a 2 px row gap, so the
-     * number and the badges have 264 px beside each other. A number is 24 px tall at its whole width or wider and 48 px
-     * narrower, the badges `badgesWhole` px tall side by side and 37 px narrower. `widths` gives each package's widths by
-     * its number.
-     */
-    function laidOut(element: PackageTrackerCard, widths: Record<string, Widths>, badgesWhole = 17, line = 300): void {
-        const root = shadow(element);
-        const haCard = root.querySelector("ha-card") as HTMLElement;
-        Object.defineProperty(haCard, "clientWidth", { value: line + 24, configurable: true });
-        const rect = (width: () => number) => () => ({ width: width(), height: 0, top: 0, bottom: 0, left: 0, right: 0 }) as DOMRect;
-        haCard.getBoundingClientRect = rect(() => line + 26);
-        const styles = new Map<Element, () => Record<string, string>>([
-            [haCard, () => ({ width: `${line + 26}px`, paddingLeft: "12px", paddingRight: "12px" })],
-        ]);
-        const index = (measuring: string) => (haCard.classList.contains(measuring) ? 0 : 1);
-        for (const row of root.querySelectorAll<HTMLElement>(".line")) {
-            const { number: numberWidths, badges: badgesWidths } = widths[row.dataset.number!];
-            const number = row.querySelector<HTMLElement>(".number")!;
-            const badges = row.querySelector<HTMLElement>(".badges")!;
-            const icon = row.querySelector<HTMLElement>("ha-icon")!;
-            row.getBoundingClientRect = rect(() => line);
-            icon.getBoundingClientRect = rect(() => 24);
-            number.getBoundingClientRect = rect(() => numberWidths[index("measuring")]);
-            badges.getBoundingClientRect = rect(() => badgesWidths[index("measuring")]);
-            styles.set(row, () => ({ columnGap: "6px", rowGap: "2px", height: "24px" }));
-            styles.set(icon, () => ({ height: "24px" }));
-            styles.set(number, () => ({ height: px(number.style.width) >= numberWidths[1] ? "24px" : "48px" }));
-            styles.set(badges, () => ({ height: px(badges.style.width) >= badgesWidths[1] ? `${badgesWhole}px` : "37px" }));
-        }
-        vi.spyOn(window, "getComputedStyle").mockImplementation(
-            (target) => (styles.get(target)?.() ?? {}) as unknown as CSSStyleDeclaration,
-        );
-    }
-
-    function px(value: string): number {
-        return Number.parseFloat(value) || 0;
-    }
-
-    async function measure(element: PackageTrackerCard): Promise<Record<string, boolean>> {
-        const internals = element as unknown as { measureWidth(): void; measureSplits(): void };
-        internals.measureWidth();
-        internals.measureSplits();
-        vi.restoreAllMocks();
-        await element.updateComplete;
-        return Object.fromEntries(
-            [...shadow(element).querySelectorAll<HTMLElement>(".line")].map((line) => [
-                line.dataset.number,
-                line.classList.contains("split"),
-            ]),
-        );
-    }
-
-    const two = () => hass({ [POSTI]: [WAITING, LONG] });
-
-    // 264 px for the number and the badges beside each other.
-    it.each<[string, Widths, boolean]>([
-        [
-            "keeps the badges beside a number that fits whole beside them one above the other",
-            { number: [204, 204], badges: [60, 130] },
-            false,
-        ],
-        ["puts the badges under a number whose longest word doesn't fit beside them", { number: [205, 205], badges: [60, 130] }, true],
-    ])("%s", async (_name, widths, split) => {
-        const element = await card(two());
-        laidOut(element, { JJFI0001: { number: [100, 100], badges: [60, 130] }, JJFI0002: widths });
-        // Only the package that doesn't fit is split.
-        expect(await measure(element)).toEqual({ JJFI0001: false, JJFI0002: split });
+    it("counts the packages on their way in each direction, never the finished ones", async () => {
+        const root = shadow(await card(hass({ [POSTI]: [WAITING, SENT, DELIVERED], [MATKAHUOLTO]: [] })));
+        expect(counts(root)).toEqual(["1", "1"]);
+        expect(root.querySelector(".counts .pill")?.getAttribute("title")).toBe(`${translate("fi", "common.incoming_moving")} 1`);
     });
 
-    // A number of words, 250 px whole, beside the 60 px badges is 48 px tall. Under them it is 24 px, and with the 2 px gap
-    // and the badges side by side the line is 47 or 48 px: a tie stays beside.
-    it.each<[string, number, boolean]>([
-        ["keeps the badges beside a number no taller there", 22, false],
-        ["puts the badges under a number taller beside them", 21, true],
-    ])("%s", async (_name, badgesWhole, split) => {
-        const element = await card(two());
-        const words: Widths = { number: [100, 250], badges: [60, 130] };
-        laidOut(element, { JJFI0001: words, JJFI0002: words }, badgesWhole);
-        expect(await measure(element)).toEqual({ JJFI0001: split, JJFI0002: split });
+    it("counts every package the card would list, past max_events", async () => {
+        const second = { ...WAITING, shipment_number: "JJFI0004" };
+        const root = shadow(await card(hass({ [POSTI]: [WAITING, second], [MATKAHUOLTO]: [] }), { max_events: 1 }));
+        expect(root.querySelectorAll(".pkg")).toHaveLength(1);
+        expect(counts(root)).toEqual(["2", "0"]);
     });
 
-    // Held, the least height is measured with the badges under the number up to 240 px of content, whatever the number.
-    it.each<[string, number, Widths, boolean]>([
-        ["puts the badges under any number on a held card up to 240 px of content", 240, { number: [10, 10], badges: [60, 130] }, true],
-        ["keeps them beside any number on a held card past it", 241, { number: [500, 500], badges: [60, 130] }, false],
-    ])("%s", async (_name, content, widths, split) => {
-        const element = await card(hass(), { height: 300 });
-        laidOut(element, { JJFI0001: widths }, 17, content);
-        expect(await measure(element)).toEqual({ JJFI0001: split });
+    it.each([
+        ["incoming", ["1"]],
+        ["outgoing", ["1"]],
+    ] as const)("counts only the direction listed: %s", async (direction, expected) => {
+        const root = shadow(await card(hass({ [POSTI]: [WAITING, SENT], [MATKAHUOLTO]: [] }), { direction }));
+        expect(counts(root)).toEqual(expected);
+        const icon = root.querySelector(".counts ha-icon")?.getAttribute("icon");
+        expect(icon).toBe(direction === "incoming" ? "mdi:arrow-down" : "mdi:arrow-up");
+    });
+
+    it("has an icon in a disc before the title when given one", async () => {
+        expect(shadow(await card(hass())).querySelector(".look-disc")).toBeNull();
+        const root = shadow(await card(hass(), { icon: "mdi:package-variant-closed", title: "Paketit" }));
+        expect(root.querySelector(".look-disc ha-icon")?.getAttribute("icon")).toBe("mdi:package-variant-closed");
+        expect(root.querySelector(".look-title")?.textContent).toBe("Paketit");
+    });
+
+    it("takes a title of only spaces as none, and keeps its counts", async () => {
+        const root = shadow(await card(hass(), { title: "  " }));
+        expect(root.querySelector(".look-title")?.textContent).toBe("");
+        expect(counts(root)).toEqual(["1", "0"]);
+    });
+});
+
+describe("a package's first line", () => {
+    const SENT: Shipment = { ...WAITING, shipment_number: "JJFI0002", direction: "outgoing", source: "PostNord" };
+
+    it("has the service's pill, and an arrow after the number that says which way it goes when both ways are listed", async () => {
+        const root = shadow(await card(hass({ [POSTI]: [WAITING, SENT], [MATKAHUOLTO]: [] })));
+        const tops = [...root.querySelectorAll(".pkg .top")];
+        expect(tops.map((top) => top.querySelector(".direction")?.getAttribute("icon"))).toEqual(["mdi:arrow-down", "mdi:arrow-up"]);
+        expect(tops.map((top) => top.querySelector(".direction")?.getAttribute("title"))).toEqual(["Saapuva", "Lähetetty"]);
+        expect(tops.map((top) => top.querySelector(".source")?.textContent)).toEqual(["Posti", "PostNord"]);
+    });
+
+    it.each(["row", "number", "none"] as const)(
+        "has the whole number as its tooltip, as it may be cut short, with tracking_link %s",
+        async (link) => {
+            const root = shadow(await card(hass(), { tracking_link: link }));
+            expect(root.querySelector(".number")?.getAttribute("title")).toBe("JJFI0001");
+        },
+    );
+
+    it("has no arrow when only one way is listed, and no pill without a service", async () => {
+        const root = shadow(await card(hass({ [POSTI]: [{ ...WAITING, source: null }], [MATKAHUOLTO]: [] }), { direction: "incoming" }));
+        expect(root.querySelector(".direction")).toBeNull();
+        expect(root.querySelector(".source")).toBeNull();
     });
 });

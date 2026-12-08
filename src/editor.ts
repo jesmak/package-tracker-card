@@ -1,16 +1,15 @@
 /**
- * The card's visual editor: the tracking sensors, the title, which packages and
- * how many of them are listed, how the card rounds its height to the rows of a sections view, how the list shows
- * that there is more when it scrolls, and which lines a package shows. Its height mode is set in YAML only.
+ * The card's visual editor, one column: the tracking sensors, the header, which packages and how many of them are
+ * listed, how tall the list grows, what clicking does, and which lines a package shows. A part's own settings come
+ * right under it, and a setting that does nothing with the others is hidden.
  */
 import { LitElement, html, nothing } from "lit";
 import type { TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 
-import { DEFAULT_SCROLL_INDICATOR, STATUSES } from "./const";
-import { scrollIndicatorData, scrollIndicatorSchema, tidyScrollIndicator } from "./fade";
+import { DEFAULT_LIST_ROWS, STATUSES } from "./const";
 import type { HomeAssistant } from "./hass";
-import { rowStepData, rowStepSchema, tidyRowStep } from "./rows";
+import { heightStyle } from "./list-size";
 import { browserLanguage, translate } from "./localize/localize";
 import type { PackageTrackerCardConfig } from "./types";
 
@@ -50,7 +49,20 @@ export function trackingEntities(hass: HomeAssistant): string[] {
         .sort();
 }
 
+function dropdown(name: string, values: string[], text: (key: string) => string): Record<string, unknown> {
+    return {
+        name,
+        required: true,
+        selector: { select: { mode: "dropdown", options: values.map((value) => ({ value, label: text(`editor.${name}_${value}`) })) } },
+    };
+}
+
+const toggle = (name: string) => ({ name, selector: { boolean: {} } });
+
 function schema(hass: HomeAssistant, config: PackageTrackerCardConfig, text: (key: string) => string) {
+    const direction = config.direction ?? "all";
+    // Held to rows or a height, the card is that tall whatever its list, and keeps its texts to one line.
+    const held = heightStyle(config, "grid") !== "";
     return [
         {
             name: "entity",
@@ -58,6 +70,10 @@ function schema(hass: HomeAssistant, config: PackageTrackerCardConfig, text: (ke
             selector: { entity: { multiple: true, include_entities: trackingEntities(hass) } },
         },
         { name: "title", selector: { text: {} } },
+        { name: "icon", selector: { icon: {} } },
+        dropdown("direction", ["all", "incoming", "outgoing"], text),
+        ...(direction === "outgoing" ? [] : [{ name: "max_events", selector: { number: { min: 1, max: 50, step: 1, mode: "box" } } }]),
+        ...(direction === "incoming" ? [] : [{ name: "max_sent_events", selector: { number: { min: 1, max: 50, step: 1, mode: "box" } } }]),
         {
             name: "statuses",
             selector: {
@@ -68,71 +84,19 @@ function schema(hass: HomeAssistant, config: PackageTrackerCardConfig, text: (ke
                 },
             },
         },
-        {
-            name: "direction",
-            selector: {
-                select: {
-                    mode: "dropdown",
-                    options: [
-                        { value: "all", label: text("editor.direction_all") },
-                        { value: "incoming", label: text("editor.direction_incoming") },
-                        { value: "outgoing", label: text("editor.direction_outgoing") },
-                    ],
-                },
-            },
-        },
-        {
-            type: "grid",
-            name: "",
-            schema: [
-                { name: "max_events", selector: { number: { min: 1, max: 50, step: 1, mode: "box" } } },
-                { name: "max_sent_events", selector: { number: { min: 1, max: 50, step: 1, mode: "box" } } },
-            ],
-        },
-        ...rowStepSchema(config, text),
-        ...scrollIndicatorSchema(text),
-        {
-            name: "pickup_code",
-            selector: {
-                select: {
-                    mode: "dropdown",
-                    options: [
-                        { value: "hidden", label: text("editor.pickup_code_hidden") },
-                        { value: "always", label: text("editor.pickup_code_always") },
-                        { value: "toggle", label: text("editor.pickup_code_toggle") },
-                    ],
-                },
-            },
-        },
-        {
-            name: "tracking_link",
-            selector: {
-                select: {
-                    mode: "dropdown",
-                    options: [
-                        { value: "row", label: text("editor.tracking_link_row") },
-                        { value: "number", label: text("editor.tracking_link_number") },
-                        { value: "none", label: text("editor.tracking_link_none") },
-                    ],
-                },
-            },
-        },
-        {
-            type: "grid",
-            name: "",
-            schema: [
-                { name: "show_progress", selector: { boolean: {} } },
-                { name: "show_details", selector: { boolean: {} } },
-                { name: "wrap_text", selector: { boolean: {} } },
-                { name: "show_latest_event", selector: { boolean: {} } },
-                { name: "show_latest_event_message", selector: { boolean: {} } },
-                { name: "show_latest_event_location", selector: { boolean: {} } },
-                { name: "show_origin", selector: { boolean: {} } },
-                { name: "show_destination", selector: { boolean: {} } },
-                { name: "show_pickup", selector: { boolean: {} } },
-                { name: "show_sensors", selector: { boolean: {} } },
-            ],
-        },
+        ...(held ? [] : [{ name: "list_rows", selector: { number: { min: 1, max: 20, step: 1, mode: "box" } } }]),
+        dropdown("tracking_link", ["row", "number", "none"], text),
+        toggle("show_progress"),
+        toggle("show_latest_event"),
+        toggle("show_latest_event_message"),
+        toggle("show_latest_event_location"),
+        toggle("show_origin"),
+        toggle("show_destination"),
+        toggle("show_pickup"),
+        dropdown("pickup_code", ["hidden", "always", "toggle"], text),
+        toggle("show_details"),
+        ...(held ? [] : [toggle("wrap_text")]),
+        toggle("show_sensors"),
     ];
 }
 
@@ -156,7 +120,7 @@ export class PackageTrackerCardEditor extends LitElement {
         return html`
             <ha-form
                 .hass=${this.hass}
-                .data=${{ ...DEFAULTS, ...scrollIndicatorData(rowStepData(this.config), DEFAULT_SCROLL_INDICATOR), entity, statuses }}
+                .data=${{ ...DEFAULTS, list_rows: DEFAULT_LIST_ROWS, ...this.config, entity, statuses }}
                 .schema=${schema(this.hass, this.config, (key) => this.text(key))}
                 .computeLabel=${(entry: SchemaEntry) => this.text(`editor.${entry.name}`)}
                 .computeHelper=${(entry: SchemaEntry) => this.helper(entry.name)}
@@ -166,7 +130,7 @@ export class PackageTrackerCardEditor extends LitElement {
     }
 
     private valueChanged(event: CustomEvent<{ value: PackageTrackerCardConfig }>): void {
-        const config: PackageTrackerCardConfig = tidyScrollIndicator(tidyRowStep(event.detail.value), DEFAULT_SCROLL_INDICATOR);
+        const config: PackageTrackerCardConfig = { ...event.detail.value };
 
         // Every status, or none at all, is the same as showing them all, which needs no setting.
         const chosen = (config.statuses ?? []).map(Number);
@@ -177,8 +141,11 @@ export class PackageTrackerCardEditor extends LitElement {
             config.statuses = statuses;
         }
 
-        // An emptied number means "no limit", and an empty title means no title at all.
-        for (const key of ["max_events", "max_sent_events", "title"] as const) {
+        // An emptied number means "no limit", and an empty title or icon means none at all.
+        if (config.list_rows === DEFAULT_LIST_ROWS) {
+            delete config.list_rows;
+        }
+        for (const key of ["max_events", "max_sent_events", "list_rows", "title", "icon"] as const) {
             const value = config[key];
             if (value === undefined || value === null || String(value) === "") {
                 delete config[key];
