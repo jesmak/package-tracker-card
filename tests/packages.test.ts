@@ -4,6 +4,7 @@ import {
     ago,
     entities,
     formatDateTime,
+    formatShort,
     iconFor,
     isOutgoing,
     missingEntities,
@@ -158,21 +159,52 @@ describe("the icon of a status", () => {
 });
 
 describe("dates", () => {
-    it("are written as the card has always written them", () => {
-        const written = formatDateTime("2026-09-13T16:58:24Z");
-        expect(written).toMatch(/^2026-09-\d\d \d\d:\d\d$/);
+    const fi = { language: "fi" };
+    const evening = new Date(2026, 8, 13, 19, 58).toISOString();
+
+    it("are written in the viewer's language, its day order and its clock", () => {
+        expect(formatDateTime(evening, fi)).toBe("13.9.2026 19.58");
+        expect(formatDateTime(evening, { language: "en" })).toMatch(/^9\/13\/2026 7:58\sPM$/);
+    });
+
+    it("follow a 12- or 24-hour clock when Home Assistant is set to one", () => {
+        expect(formatDateTime(evening, { language: "en", hour12: false })).toBe("9/13/2026 19:58");
+        expect(formatDateTime(evening, { language: "fi", hour12: true })).toMatch(/^13\.9\.2026 7\.58\s/);
     });
 
     it("are left out when there is no date", () => {
-        expect(formatDateTime(null)).toBe("");
-        expect(formatDateTime(undefined)).toBe("");
-        expect(formatDateTime("not a date")).toBe("");
+        expect(formatDateTime(null, fi)).toBe("");
+        expect(formatDateTime(undefined, fi)).toBe("");
+        expect(formatDateTime("not a date", fi)).toBe("");
     });
 
     it("keep a date without a time as the day it is, not midnight in UTC", () => {
-        expect(formatDateTime("2026-10-15")).toBe("2026-10-15");
-        expect(formatDateTime("2026-13-45")).toBe("");
-        expect(formatDateTime("2026-02-30")).toBe("");
+        expect(formatDateTime("2026-10-15", fi)).toBe("15.10.2026");
+        expect(formatDateTime("2026-13-45", fi)).toBe("");
+        expect(formatDateTime("2026-02-30", fi)).toBe("");
+    });
+});
+
+describe("formatShort", () => {
+    const fi = { language: "fi" };
+    const now = new Date(2026, 8, 16, 12, 0).getTime();
+
+    it("gives the time alone on the day it is, by the viewer's clock", () => {
+        const morning = new Date(2026, 8, 16, 9, 5).toISOString();
+        expect(formatShort(morning, fi, now)).toBe("9.05");
+        expect(formatShort(morning, { language: "en", hour12: false }, now)).toBe("09:05");
+    });
+
+    it("gives the day and month in the language's order, without the year, on another day", () => {
+        const yesterday = new Date(2026, 8, 15, 22, 31).toISOString();
+        expect(formatShort(yesterday, fi, now)).toBe("15.9.");
+        expect(formatShort(yesterday, { language: "en" }, now)).toBe("9/15");
+        expect(formatShort("2026-09-16", fi, now)).toBe("16.9.");
+    });
+
+    it("gives nothing for a missing or broken date", () => {
+        expect(formatShort(undefined, fi, now)).toBe("");
+        expect(formatShort("not a date", fi, now)).toBe("");
     });
 });
 

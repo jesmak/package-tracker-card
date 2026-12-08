@@ -1,5 +1,6 @@
 {
     "clock": "2026-10-14T12:00:00+03:00",
+    "language": "en-GB",
     "states": {
         "sensor.example_posti": {
             "state": "2026-10-14T09:12:00+00:00",
@@ -131,8 +132,8 @@
             "width": 500,
             "card": {
                 "type": "custom:package-tracker-card",
-                "title": "Packages",
-                "entity": ["sensor.example_posti", "sensor.example_matkahuolto"]
+                "entity": ["sensor.example_posti", "sensor.example_matkahuolto"],
+                "list_rows": 12
             }
         },
         {

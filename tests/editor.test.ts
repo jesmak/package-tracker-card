@@ -77,25 +77,43 @@ describe("the visual editor", () => {
         const names = schema.flatMap((entry) =>
             Array.isArray(entry.schema) ? (entry.schema as Array<{ name: string }>).map((inner) => inner.name) : [entry.name],
         );
-        // The height mode is set in YAML only, as the layout tab sets the card's height in a sections view.
-        expect(names).not.toContain("height_mode");
+        // The rows, the height and the scrollbar are set in YAML only, for a dashboard fitted by hand.
+        expect(names).not.toContain("rows");
         expect(names).not.toContain("height");
-        expect(names).not.toContain("max_height");
         // Every other option in the README's table is in the editor.
         const readme = readFileSync(join(process.cwd(), "README.md"), "utf8");
         const table = readme.slice(readme.indexOf("## Options"), readme.indexOf("\n## ", readme.indexOf("## Options") + 1));
         const options = [...table.matchAll(/^\| `([a-z_]+)`/gm)].map((match) => match[1]);
-        const yamlOnly = ["type", "height_mode", "height", "max_height"];
+        const yamlOnly = ["type", "rows", "height", "hide_scrollbar"];
         expect([...new Set(names)].sort()).toEqual(options.filter((option) => !yamlOnly.includes(option)).sort());
     });
 
     it.each([
         ["no height", {}, true],
-        ["a fixed height", { height: 300 }, false],
-        ["a maximum height", { max_height: 400 }, true],
-    ])("offers the rounding to rows with %s only when the card isn't held to a fixed height", async (_name, config, offered) => {
+        ["rows of its own", { rows: 4 }, false],
+        ["a height of its own", { height: 300 }, false],
+        ["rows set in the layout tab", { grid_options: { rows: 5 } }, false],
+    ])("offers the list's rows and wrapping with %s only when the card isn't held", async (_name, config, offered) => {
         const names = form(await editor(config)).schema.map((entry) => entry.name);
-        expect(names.includes("row_step")).toBe(offered);
+        expect(names.includes("list_rows")).toBe(offered);
+        expect(names.includes("wrap_text")).toBe(offered);
+    });
+
+    it.each([
+        ["all", true, true],
+        ["incoming", true, false],
+        ["outgoing", false, true],
+    ] as const)("offers the limits of the directions listed: %s", async (direction, incoming, sent) => {
+        const names = form(await editor({ direction })).schema.map((entry) => entry.name);
+        expect(names.includes("max_events")).toBe(incoming);
+        expect(names.includes("max_sent_events")).toBe(sent);
+    });
+
+    it("marks the dropdowns that can't be empty as required", async () => {
+        const schema = form(await editor()).schema;
+        for (const name of ["direction", "tracking_link", "pickup_code"]) {
+            expect(schema.find((entry) => entry.name === name)?.required).toBe(true);
+        }
     });
 
     it("shows every status chosen when the configuration names none", async () => {
@@ -125,20 +143,14 @@ describe("the visual editor", () => {
         expect(data.name).toBeUndefined();
     });
 
-    it("offers a limit for each direction", async () => {
-        const names = JSON.stringify(form(await editor()).schema);
-        expect(names).toContain('"name":"max_events"');
-        expect(names).toContain('"name":"max_sent_events"');
-    });
-
     it("shows one sensor as a list, the way the picker works", async () => {
         expect(form(await editor({ entity: "sensor.posti_omaposti" })).data.entity).toEqual(["sensor.posti_omaposti"]);
     });
 
     it.each<[string, Record<string, unknown>, Record<string, unknown>]>([
         ["no heights", {}, {}],
-        ["a fixed height set in YAML, kept as it is", { height_mode: "fixed", height: 300 }, { height_mode: "fixed", height: 300 }],
-        ["a maximum height set in YAML, kept as it is", { max_height: 300 }, { max_height: 300 }],
+        ["rows set in YAML, kept as they are", { rows: 4 }, { rows: 4 }],
+        ["a height set in YAML, kept as it is", { height: 300 }, { height: 300 }],
     ])("keeps the defaults and the empty fields out of the configuration, with %s", async (_name, heights, saved) => {
         const element = await editor();
         const changes = changesOf(element);
@@ -207,20 +219,20 @@ describe("the visual editor", () => {
         expect(form(element).schema.map((entry) => entry.name)).toContain("direction");
     });
 
-    it("shows the scroll indicator in force, keeps the default out and a chosen one in", async () => {
+    it("shows the list's rows in force, keeps the default out and a chosen number in", async () => {
         const element = await editor();
-        expect(form(element).data.scroll_indicator).toBe("both");
+        expect(form(element).data.list_rows).toBe(6);
         const changes = changesOf(element);
-        for (const scroll_indicator of ["both", "fade"]) {
+        for (const list_rows of [6, 3]) {
             form(element).dispatchEvent(
                 new CustomEvent("value-changed", {
-                    detail: { value: { type: "custom:package-tracker-card", entity: ["sensor.posti_omaposti"], scroll_indicator } },
+                    detail: { value: { type: "custom:package-tracker-card", entity: ["sensor.posti_omaposti"], list_rows } },
                 }),
             );
         }
         expect(changes).toEqual([
             { type: "custom:package-tracker-card", entity: ["sensor.posti_omaposti"] },
-            { type: "custom:package-tracker-card", entity: ["sensor.posti_omaposti"], scroll_indicator: "fade" },
+            { type: "custom:package-tracker-card", entity: ["sensor.posti_omaposti"], list_rows: 3 },
         ]);
     });
 });

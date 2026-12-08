@@ -1,4 +1,4 @@
-import { DELIVERED, FINISHED, PROGRESS, UNKNOWN } from "./const";
+import { DELIVERED, FINISHED, STEPS, UNKNOWN } from "./const";
 import type { HomeAssistant } from "./hass";
 import type { Direction, Shipment } from "./types";
 
@@ -263,30 +263,63 @@ export function iconFor(status: number): string {
     return ICONS[status] ?? UNKNOWN_ICON;
 }
 
-/**
- * A date and time as the card has always written it: 2026-09-13 19:58 in the viewer's own time. A date
- * without a time is a day, not midnight in UTC, so it is written as it is.
- */
-export function formatDateTime(date: string | null | undefined): string {
-    if (date && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
-        // Date.parse takes 2026-02-30 too, so the day has to come back as it went in.
-        const parsed = Date.parse(date);
-        return !Number.isNaN(parsed) && new Date(parsed).toISOString().startsWith(date) ? date : "";
-    }
-    const parsed = date ? new Date(date) : null;
-    if (!parsed || Number.isNaN(parsed.getTime())) {
-        return "";
-    }
-    const pad = (value: number) => String(value).padStart(2, "0");
-    return (
-        `${parsed.getFullYear()}-${pad(parsed.getMonth() + 1)}-${pad(parsed.getDate())} ` +
-        `${pad(parsed.getHours())}:${pad(parsed.getMinutes())}`
-    );
+/** How a date is written: in the viewer's language, and with a 12- or 24-hour clock when Home Assistant is set to one. */
+export interface DateStyle {
+    language: string;
+    hour12?: boolean;
 }
 
-/** How far along a package is, between 0 and 1. */
-export function progressOf(status: number): number {
-    return PROGRESS[status] ?? PROGRESS[UNKNOWN];
+/**
+ * A moment from the data, in the viewer's own time. A date without a time is a day, not midnight in UTC, so it is kept as
+ * that day.
+ */
+function momentOf(date: string | null | undefined): { at: Date; timed: boolean } | undefined {
+    if (date && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
+        const [year, month, day] = date.split("-").map(Number);
+        const at = new Date(year, month - 1, day);
+        // Date takes 2026-02-30 too, so the day has to come back as it went in.
+        return at.getMonth() === month - 1 && at.getDate() === day ? { at, timed: false } : undefined;
+    }
+    const at = date ? new Date(date) : null;
+    return at && !Number.isNaN(at.getTime()) ? { at, timed: true } : undefined;
+}
+
+function clock(at: Date, style: DateStyle): string {
+    return new Intl.DateTimeFormat(style.language, { hour: "numeric", minute: "2-digit", hour12: style.hour12 }).format(at);
+}
+
+/**
+ * A date and time in the viewer's language, its day in the language's own order and its time by their clock: 8.12.2026
+ * 9.14 in Finnish, 12/8/2026 9:14 AM in English. The two are joined by a space, without the language's own words between
+ * them. A date without a time is the day alone.
+ */
+export function formatDateTime(date: string | null | undefined, style: DateStyle): string {
+    const moment = momentOf(date);
+    if (!moment) {
+        return "";
+    }
+    const day = new Intl.DateTimeFormat(style.language, { day: "numeric", month: "numeric", year: "numeric" }).format(moment.at);
+    return moment.timed ? `${day} ${clock(moment.at, style)}` : day;
+}
+
+/** How many of its six steps a package has taken. */
+export function stepsOf(status: number): number {
+    return STEPS[status] ?? STEPS[UNKNOWN];
+}
+
+/**
+ * A moment shortened for a narrow card: the time alone on the day it is, else the day and month in the language's own
+ * order, without the year.
+ */
+export function formatShort(date: string | null | undefined, style: DateStyle, now: number = Date.now()): string {
+    const moment = momentOf(date);
+    if (!moment) {
+        return "";
+    }
+    if (moment.timed && moment.at.toDateString() === new Date(now).toDateString()) {
+        return clock(moment.at, style);
+    }
+    return new Intl.DateTimeFormat(style.language, { day: "numeric", month: "numeric" }).format(moment.at);
 }
 
 /**

@@ -5,8 +5,8 @@ Home Assistant dashboard card that lists the packages coming to you, from any pa
 [![GitHub Release][releases-shield]][releases] [![GitHub Release Date][release-date-shield]][releases] [![Downloads][downloads-shield]][releases] [![Marketplace][marketplace-shield]][marketplace] [![License][license-shield]](LICENSE)
 
 <p>
-<img src="https://raw.githubusercontent.com/jesmak/package-tracker-card/main/docs/images/packages-light.png#gh-light-mode-only" width="400" alt="Five packages from two carriers, four coming and one sent, each marked which way it goes, one ready for pickup, three on their way and one delivered, each with a progress bar, its status and its latest event">
-<img src="https://raw.githubusercontent.com/jesmak/package-tracker-card/main/docs/images/packages-dark.png#gh-dark-mode-only" width="400" alt="Five packages from two carriers, four coming and one sent, each marked which way it goes, one ready for pickup, three on their way and one delivered, each with a progress bar, its status and its latest event">
+<img src="https://raw.githubusercontent.com/jesmak/package-tracker-card/main/docs/images/packages-light.png#gh-light-mode-only" width="400" alt="Five packages from two carriers, four coming and one sent, each marked which way it goes, one ready for pickup, three on their way and one delivered, each with its progress in steps, its status and its latest event">
+<img src="https://raw.githubusercontent.com/jesmak/package-tracker-card/main/docs/images/packages-dark.png#gh-dark-mode-only" width="400" alt="Five packages from two carriers, four coming and one sent, each marked which way it goes, one ready for pickup, three on their way and one delivered, each with its progress in steps, its status and its latest event">
 <img src="https://raw.githubusercontent.com/jesmak/package-tracker-card/main/docs/images/pickup-light.png#gh-light-mode-only" width="400" alt="A package ready for pickup at a parcel locker, with its weight, the locker door and the pickup code, and the deadline for picking it up">
 <img src="https://raw.githubusercontent.com/jesmak/package-tracker-card/main/docs/images/pickup-dark.png#gh-dark-mode-only" width="400" alt="A package ready for pickup at a parcel locker, with its weight, the locker door and the pickup code, and the deadline for picking it up">
 </p>
@@ -46,49 +46,59 @@ more. If you make one, give its repository the topic too.
 
 ## Options
 
-The card has a visual editor. Add it from the card picker and choose the sensors. The options can also be written by
-hand, and `height_mode`, `height` and `max_height` only by hand. In a sections view the layout tab sets the card's
-height. They are for where there is no layout tab, such as a masonry or panel view, or a stack or other card the card is
-inside, even in a sections view.
+The card has a visual editor. Add it from the card picker and choose the sensors. Every option can be set there,
+except the three [set in YAML only](#options-set-in-yaml-only).
 
-| Name                         | Type           | Description                                                                                                                                                                                                                                                        | Default                                                                         |
-| ---------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------- |
-| `type`                       | string         | **Required.** `custom:package-tracker-card`                                                                                                                                                                                                                        |                                                                                 |
-| `entity`                     | string or list | **Required.** The sensor, or sensors, whose packages are listed                                                                                                                                                                                                    |                                                                                 |
-| `title`                      | string         | Shown at the top of the card                                                                                                                                                                                                                                       |                                                                                 |
-| `statuses`                   | list           | List only the packages with these [statuses](#data)                                                                                                                                                                                                                | all                                                                             |
-| `direction`                  | string         | `all`, `incoming` or `outgoing`, the packages sent by the user                                                                                                                                                                                                     | `all`                                                                           |
-| `max_events`                 | number         | List at most this many incoming packages. A whole number above 0                                                                                                                                                                                                   | all                                                                             |
-| `max_sent_events`            | number         | List at most this many sent packages. A whole number above 0                                                                                                                                                                                                       | all                                                                             |
-| `height_mode`                | string         | How tall the card is. `auto` fits its content, `fixed` keeps it at `height`, `max` lets it grow up to `max_height`. In `fixed` and `max` the list scrolls. A height in grid rows, set in the layout tab of a sections view, is used instead                        | `fixed` when `height` is set, `max` when only `max_height` is, otherwise `auto` |
-| `height`                     | number         | The card's height in pixels, for `fixed`                                                                                                                                                                                                                           |                                                                                 |
-| `max_height`                 | number         | The card's greatest height in pixels, for `max`                                                                                                                                                                                                                    |                                                                                 |
-| `row_step`                   | string         | How the card rounds its height on automatic rows in a sections view, with `height_mode` `auto` or `max`. `full` rounds up to whole rows, `half` to half rows, which saves space but may leave the cards under it half a row off the rows of the sections beside it | `full`                                                                          |
-| `scroll_indicator`           | string         | How the list shows that there are more packages when it scrolls in a card held to a height. `both` fades the edges where the list runs on and shows a thin scrollbar, `fade` only fades the edges, `scrollbar` only shows the scrollbar                            | `both`                                                                          |
-| `show_progress`              | boolean        | Show how far the package has got, as a bar                                                                                                                                                                                                                         | `true`                                                                          |
-| `show_latest_event`          | boolean        | Show the status and when it last changed                                                                                                                                                                                                                           | `true`                                                                          |
-| `show_latest_event_message`  | boolean        | Show what the tracking service last said                                                                                                                                                                                                                           | `true`                                                                          |
-| `show_latest_event_location` | boolean        | Show where that happened                                                                                                                                                                                                                                           | `true`                                                                          |
-| `show_origin`                | boolean        | Show who sent the package, or who a sent one goes to                                                                                                                                                                                                               | `true`                                                                          |
-| `show_destination`           | boolean        | Show where it is going, or where it is picked up                                                                                                                                                                                                                   | `true`                                                                          |
-| `show_pickup`                | boolean        | Add the pickup deadline, or the estimate, to that line                                                                                                                                                                                                             | `true`                                                                          |
-| `show_details`               | boolean        | Show the weight and how many parcels the shipment has                                                                                                                                                                                                              | `false`                                                                         |
-| `show_sensors`               | boolean        | With nothing to list, name each sensor and when it last checked                                                                                                                                                                                                    | `true`                                                                          |
-| `wrap_text`                  | boolean        | Wrap long texts over several lines instead of cutting them short                                                                                                                                                                                                   | `false`                                                                         |
-| `pickup_code`                | string         | `hidden`, `always`, or `toggle` to reveal it when clicked                                                                                                                                                                                                          | `hidden`                                                                        |
-| `tracking_link`              | string         | `row`, `number`, or `none`, what opens the tracking page                                                                                                                                                                                                           | `row`                                                                           |
+| Name                         | Type           | Description                                                                                                                                          | Default    |
+| ---------------------------- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| `type`                       | string         | **Required.** `custom:package-tracker-card`                                                                                                          |            |
+| `entity`                     | string or list | **Required.** The sensor, or sensors, whose packages are listed                                                                                      |            |
+| `title`                      | string         | Shown at the top of the card. A space for none                                                                                                       | `Packages` |
+| `icon`                       | string         | An icon in a disc before the title, such as `mdi:package-variant-closed`                                                                             |            |
+| `statuses`                   | list           | List only the packages with these [statuses](#data)                                                                                                  | all        |
+| `direction`                  | string         | `all`, `incoming` or `outgoing`, the packages sent by the user                                                                                       | `all`      |
+| `max_events`                 | number         | List at most this many incoming packages. A whole number above 0                                                                                     | all        |
+| `max_sent_events`            | number         | List at most this many sent packages. A whole number above 0                                                                                         | all        |
+| `list_rows`                  | number         | The list's greatest height in rows of a sections view, 1 or more, while the card's height follows its content ([Size](#size)). A longer list scrolls | `6`        |
+| `show_progress`              | boolean        | Show how far the package has got, in six steps                                                                                                       | `true`     |
+| `show_latest_event`          | boolean        | Show the status and when it last changed                                                                                                             | `true`     |
+| `show_latest_event_message`  | boolean        | Show what the tracking service last said                                                                                                             | `true`     |
+| `show_latest_event_location` | boolean        | Show where that happened                                                                                                                             | `true`     |
+| `show_origin`                | boolean        | Show who sent the package, or who a sent one goes to                                                                                                 | `true`     |
+| `show_destination`           | boolean        | Show where it is going, or where it is picked up                                                                                                     | `true`     |
+| `show_pickup`                | boolean        | Add the pickup deadline, or the estimate, to that line                                                                                               | `true`     |
+| `show_details`               | boolean        | Show the weight and how many parcels the shipment has                                                                                                | `false`    |
+| `show_sensors`               | boolean        | With nothing to list, name each sensor and when it last checked                                                                                      | `true`     |
+| `wrap_text`                  | boolean        | Wrap long texts over several lines instead of cutting them short, while the card's height follows its content                                        | `false`    |
+| `pickup_code`                | string         | `hidden`, `always`, or `toggle` to reveal it when clicked                                                                                            | `hidden`   |
+| `tracking_link`              | string         | `row`, `number`, or `none`, what opens the tracking page                                                                                             | `row`      |
 
 A line is left out when the package has nothing to put on it, so a package without a known place for its latest event
 simply shows one line fewer. A sensor that isn't there is passed over, and the card says so if none of them are.
 
+### Options set in YAML only
+
+These are for a dashboard fitted by hand, such as a wall display. The visual editor leaves them as they are.
+
+| Name             | Type    | Description                                                                                                                                                                                    | Default |
+| ---------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `rows`           | number  | Holds the card to this many rows of a sections view, 3 or more, where there is no layout tab to do it, such as a masonry or panel view or a stack. Rows set in the layout tab are used instead |         |
+| `height`         | number  | Holds the card to this many pixels instead, 184 or more, for a dashboard fitted by the pixel. `rows` is used instead when both are set                                                         |         |
+| `hide_scrollbar` | boolean | Hides the list's scrollbar. The list still fades at the edge where it runs on                                                                                                                  | `false` |
+
 ## What it shows
 
-The bar says how far the package has got, from waiting to delivered, and is coloured by its status. It is blue while
-the carrier has it, green once it can be picked up, grey when it is done and red if it was returned or something went
-wrong. Beside it are the status and the moment it last changed.
+Six steps say how far the package has got, from waiting through received, in transit, being delivered and ready for
+pickup to delivered. They are coloured by its status, blue while the carrier has it, green once it can be picked up, grey when it
+is done and red if it was returned or something went wrong. Beside them are the status and the moment it last changed.
 
 Under that are the lines you have left on. They say what the carrier last said, where that happened, who sent it and
-where it is going. A chip names the service the package came from, which matters when one card lists several.
+where it is going. A pill at the end of the shipment number's line names the service the package came from, which
+matters when one card lists several.
+
+The header counts the packages on their way, incoming and sent, as an arrow down and an arrow up with a number. A
+delivered or returned package isn't counted. The counts take every package the card would list, also those past
+`max_events`, and a card that lists only one way counts only that.
 
 Clicking a package, or pressing Enter on its number, opens the tracking page its integration gives for it. A package
 without one isn't clickable.
@@ -104,20 +114,19 @@ packages waiting to be picked up. `direction` lists only the packages coming to 
 integration says which way a package goes. `max_events` counts only the incoming packages that are left, and
 `max_sent_events` the sent ones, so that many sent packages can't push those coming to you off the card.
 
-When `direction` is `all`, as it is by default, each package says which way it goes, **Incoming** or **Sent**, beside
-the label of the service it came from. When it lists only one way, they say nothing, since there is nothing to tell
-apart. On a narrow card the two labels sit one above the other. A package whose direction the integration doesn't
-give counts as incoming.
+When `direction` is `all`, as it is by default, an arrow after each package's number says which way it goes, down for
+incoming and up for sent. When the card lists only one way, there is no arrow, since there is nothing to tell apart. A
+package whose direction the integration doesn't give counts as incoming.
 
 A package you sent names its recipient where a received one names its sender. It never shows a pickup code or a QR
 code, whatever `pickup_code` says, since those are the recipient's.
 
-With nothing to list, the card says so and shows each of its sensors as a chip, with how long ago it last checked for
-packages, so an empty card can be told apart from one whose integration has stopped working. A chip names the carrier
-its device gives as manufacturer, and the sensor's full name when the device has been renamed or another sensor has the
-same carrier. Hovering over a chip shows the full name and time. A sensor that is unavailable gets a chip marked **not
-available**, and is named above the packages of the others when they have some. With `show_sensors` off, an empty card
-shows only a sensor that isn't available.
+With nothing to list, the header's counts are 0 and the card shows each of its sensors as a pill, with how long ago it
+last checked for packages, so an empty card can be told apart from one whose integration has stopped working. A pill
+names the carrier its device gives as manufacturer, and the sensor's full name when the device has been renamed or
+another sensor has the same carrier. Hovering over a pill shows the full name and time. A sensor that is unavailable
+gets a pill marked **not available** in the warning colour, and is shown above the packages of the others when they
+have some. With `show_sensors` off, an empty card shows only a sensor that isn't available.
 
 ### The destination line
 
@@ -162,28 +171,22 @@ integration, which knows which of its pickup points scan one.
 
 ### Size
 
-In the `auto` height mode the card is as tall as its packages. In `fixed` and `max`, or with a row count given to it
-in a sections view, the packages scroll inside the card and the title stays put above them. Held to a height, the
-card never gets lower than the title and one whole package with the lines it shows need. An edge with
-packages scrolled past it fades out, so it's clear there's more.
+Left to itself, the card is as tall as its packages, with its list up to `list_rows` rows of a sections view, six by
+default, past which the list scrolls under the header. In a sections view it ends on a whole row, so the cards under it
+stay on the rows, and the room that leaves goes to a list that scrolls.
+
+Held to rows, by the layout tab of a sections view or by `rows` where there is none, the card is that tall whatever it
+lists, and its list has the room left. `height` holds it in pixels instead. It can be held to 3 rows at the least,
+which shows the header and the start of the first package. An edge with packages scrolled past it fades out, so it's
+clear there's more.
 
 The card is 12 columns wide by default and at least 9. It follows its own width rather than the column count, so it
-works the same outside the sections view. On a narrow card the bar gets a line of its own, and the badges go under the
-shipment number when the number wouldn't fit whole beside them, or on a card held to a height, at 266 px of card and under.
-Shipment numbers wrap when they don't fit. Other long texts
-are cut short unless `wrap_text` is on, which shows them in full at the cost of a taller card.
-
-On automatic rows in a sections view, a card that `height_mode` doesn't keep to `height` ends on a whole row, so the
-cards under it stay on the rows, or with `row_step: half` on a half row. The space that takes goes between the title and
-the list. With `max_height`, it grows the same way up to that height rounded down to its rows, so it stays on the rows
-when it reaches it too.
-
-Held to a height, by `height_mode` or by rows set in the layout tab, the card keeps its title to one line, cut short
-with an ellipsis when it is longer. The least it gets counts a shipment number as long as Posti's, on the narrowest
-width its columns allow. A height set by `height_mode` is also raised to what the card's own width needs, so a card
-inside another card fits too. A longer number scrolls the rest of the first package with the list. A section's
-background or a theme can make a card narrower than its columns promise, and then rows set in the layout tab may need
-raising by hand.
+works the same outside the sections view. The steps' line is one line at any width. The steps are segments that fill
+it while there's room, dots on a narrower card, and on the narrowest the time shortens to the clock time for today or
+the day and month for an earlier day. A shipment number keeps to one line beside the service's pill, cut short when it
+doesn't fit, with the whole number in its tooltip. The lines under it are cut short too unless `wrap_text` is on, which
+shows them in full at the cost of a taller card. A card held to rows keeps every text to one line, so its height never
+depends on what it lists, and `wrap_text` has no say there.
 
 ## Examples
 
@@ -236,6 +239,29 @@ visibility:
 
 ## Upgrading from earlier versions
 
+### From 2.x
+
+A card with `height_mode`, `max_height`, `row_step` or `scroll_indicator` shows an error that names them until they are
+removed.
+
+- **`height_mode: max` with `max_height`** becomes `list_rows`, the list's greatest height in rows of 64 pixels. The
+  card still follows its content.
+- **`height_mode: fixed` with `height`** keeps its `height`, from 184 pixels up, once `height_mode` is removed. Rows in
+  the layout tab of a sections view, or `rows` elsewhere, do the same in whole rows, where a row is 64 pixels less the
+  last one's 8. A card that had `height: 312` is as tall with `rows: 5`. A `height` alone was already `fixed`, and
+  carries over as it is.
+- **`row_step`** has nothing in its place. The card ends on whole rows.
+- **`scroll_indicator: fade`** becomes `hide_scrollbar: true`. The other two values have nothing in their place, as the
+  list now always fades its edge and shows its scrollbar.
+
+The progress bar is six steps, and its line never wraps. Dates and times are written in your language, with the clock
+your Home Assistant profile is set to, rather than as 2026-12-08 09:14. The packages are rows with a rule between them
+rather than boxes, and the **Incoming** and **Sent** labels are an arrow after the number. An empty card no longer says
+so in words, as its header's counts are 0. A card with no `title` now shows **Packages**, in the dashboard's language.
+A space as its title shows none.
+
+### From 1.x
+
 Configurations carry over. The only things to know are these.
 
 - `hide_when_nothing_to_show` is gone. The card ignores it and says there are no packages instead. To hide the card,
@@ -260,8 +286,8 @@ or not anything had changed. The card shows it when there is nothing to list.
 | Key                  | Type   | What the card does with it                                                                                                                                                                     |
 | -------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `shipment_number`    | string | **Required.** Shown as the package's name                                                                                                                                                      |
-| `status`             | number | **Required.** One of the statuses below. Sets the icon, the bar and the colour                                                                                                                 |
-| `direction`          | string | `outgoing` for a package the user sent. Anything else is incoming. Filters the list and sets its badge                                                                                         |
+| `status`             | number | **Required.** One of the statuses below. Sets the icon, the steps and the colour                                                                                                               |
+| `direction`          | string | `outgoing` for a package the user sent. Anything else is incoming. Filters the list and sets its arrow                                                                                         |
 | `latest_event_date`  | string | When the status last changed, in ISO 8601. Shown with the status, and sorts the list                                                                                                           |
 | `latest_event`       | string | What the carrier last said, in its own words                                                                                                                                                   |
 | `latest_event_city`  | string | Where that happened                                                                                                                                                                            |
@@ -321,6 +347,11 @@ The card's texts are in `src/localize/languages/`, one JSON file per language, n
 the values. A file may name a region, such as `pt-br.json`. It is used for `pt-BR`, falling back to a file for the
 language alone (`pt.json`), and then to English. Nothing else needs changing. The card finds the file by itself and uses
 it when Home Assistant is set to that language. A text left out falls back to English.
+
+| Language | State      |
+| -------- | ---------- |
+| English  | Up to date |
+| Finnish  | Up to date |
 
 ## Development
 
