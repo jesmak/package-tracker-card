@@ -1,7 +1,7 @@
 /**
- * The card's visual editor, one column: the tracking sensors, the header, which packages and how many of them are
- * listed, how tall the list grows, what clicking does, and which lines a package shows. A part's own settings come
- * right under it, and a setting that does nothing with the others is hidden.
+ * The card's visual editor, one column: the tracking sensors, the layout, the header, which packages and how many of them
+ * are listed, how tall the list grows, what clicking does, and which lines a package shows. A part's own settings come
+ * right under it, and a setting that does nothing with the others, or in the layout chosen, is hidden.
  */
 import { LitElement, html, nothing } from "lit";
 import type { TemplateResult } from "lit";
@@ -9,6 +9,7 @@ import { customElement, property, state } from "lit/decorators.js";
 
 import { DEFAULT_LIST_ROWS, STATUSES } from "./const";
 import type { HomeAssistant } from "./hass";
+import { LAYOUTS } from "./layouts";
 import { heightStyle } from "./list-size";
 import { browserLanguage, translate } from "./localize/localize";
 import type { PackageTrackerCardConfig } from "./types";
@@ -18,6 +19,7 @@ interface SchemaEntry {
 }
 
 const DEFAULTS: Record<string, unknown> = {
+    layout: "full",
     show_progress: true,
     show_pickup: true,
     show_details: false,
@@ -59,21 +61,35 @@ function dropdown(name: string, values: string[], text: (key: string) => string)
 
 const toggle = (name: string) => ({ name, selector: { boolean: {} } });
 
+/**
+ * Only what the chosen layout reads: `line` the packages chosen, `overview` its header and codes besides, `compact` its
+ * limits and list too, and `full` every line of a package. Options of another layout stay in the YAML, unread.
+ */
 function schema(hass: HomeAssistant, config: PackageTrackerCardConfig, text: (key: string) => string) {
+    const layout = config.layout ?? "full";
+    const full = layout === "full";
+    const headed = layout !== "line";
+    const listed = full || layout === "compact";
     const direction = config.direction ?? "all";
     // Held to rows or a height, the card is that tall whatever its list, and keeps its texts to one line.
     const held = heightStyle(config, "grid") !== "";
+    const number = (name: string) => ({ name, selector: { number: { min: 1, max: 50, step: 1, mode: "box" } } });
     return [
         {
             name: "entity",
             required: true,
             selector: { entity: { multiple: true, include_entities: trackingEntities(hass) } },
         },
-        { name: "title", selector: { text: {} } },
-        { name: "icon", selector: { icon: {} } },
+        dropdown("layout", LAYOUTS, text),
+        ...(headed
+            ? [
+                  { name: "title", selector: { text: {} } },
+                  { name: "icon", selector: { icon: {} } },
+              ]
+            : []),
         dropdown("direction", ["all", "incoming", "outgoing"], text),
-        ...(direction === "outgoing" ? [] : [{ name: "max_events", selector: { number: { min: 1, max: 50, step: 1, mode: "box" } } }]),
-        ...(direction === "incoming" ? [] : [{ name: "max_sent_events", selector: { number: { min: 1, max: 50, step: 1, mode: "box" } } }]),
+        ...(listed && direction !== "outgoing" ? [number("max_events")] : []),
+        ...(listed && direction !== "incoming" ? [number("max_sent_events")] : []),
         {
             name: "statuses",
             selector: {
@@ -84,19 +100,23 @@ function schema(hass: HomeAssistant, config: PackageTrackerCardConfig, text: (ke
                 },
             },
         },
-        ...(held ? [] : [{ name: "list_rows", selector: { number: { min: 1, max: 20, step: 1, mode: "box" } } }]),
-        dropdown("tracking_link", ["row", "number", "none"], text),
-        toggle("show_progress"),
-        toggle("show_latest_event"),
-        toggle("show_latest_event_message"),
-        toggle("show_latest_event_location"),
-        toggle("show_origin"),
-        toggle("show_destination"),
-        toggle("show_pickup"),
-        dropdown("pickup_code", ["hidden", "always", "toggle"], text),
-        toggle("show_details"),
-        ...(held ? [] : [toggle("wrap_text")]),
-        toggle("show_sensors"),
+        ...(listed && !held ? [{ name: "list_rows", selector: { number: { min: 1, max: 20, step: 1, mode: "box" } } }] : []),
+        // Only `full` has a number to open the page from, and `line` opens nothing.
+        ...(headed ? [dropdown("tracking_link", full ? ["row", "number", "none"] : ["row", "none"], text)] : []),
+        ...(full
+            ? [
+                  toggle("show_progress"),
+                  toggle("show_latest_event"),
+                  toggle("show_latest_event_message"),
+                  toggle("show_latest_event_location"),
+                  toggle("show_origin"),
+                  toggle("show_destination"),
+                  toggle("show_pickup"),
+              ]
+            : []),
+        ...(headed ? [dropdown("pickup_code", ["hidden", "always", "toggle"], text)] : []),
+        ...(full ? [toggle("show_details"), ...(held ? [] : [toggle("wrap_text")])] : []),
+        ...(headed ? [toggle("show_sensors")] : []),
     ];
 }
 
@@ -117,10 +137,12 @@ export class PackageTrackerCardEditor extends LitElement {
         const entity = typeof this.config.entity === "string" ? [this.config.entity] : this.config.entity;
         // The form's options are text, and with none chosen in the configuration every status is shown.
         const statuses = (this.config.statuses?.length ? this.config.statuses : STATUSES).map(String);
+        // Outside `full` a number left in the YAML opens the page from the whole package, which the form says.
+        const link = this.config.tracking_link === "number" && (this.config.layout ?? "full") !== "full" ? { tracking_link: "row" } : {};
         return html`
             <ha-form
                 .hass=${this.hass}
-                .data=${{ ...DEFAULTS, list_rows: DEFAULT_LIST_ROWS, ...this.config, entity, statuses }}
+                .data=${{ ...DEFAULTS, list_rows: DEFAULT_LIST_ROWS, ...this.config, entity, statuses, ...link }}
                 .schema=${schema(this.hass, this.config, (key) => this.text(key))}
                 .computeLabel=${(entry: SchemaEntry) => this.text(`editor.${entry.name}`)}
                 .computeHelper=${(entry: SchemaEntry) => this.helper(entry.name)}
@@ -131,6 +153,12 @@ export class PackageTrackerCardEditor extends LitElement {
 
     private valueChanged(event: CustomEvent<{ value: PackageTrackerCardConfig }>): void {
         const config: PackageTrackerCardConfig = { ...event.detail.value };
+
+        // The form shows a `number` left in the YAML as `row` outside `full`, so it is kept for `full` when unchanged there,
+        // and back in `full` when the layout is switched to it.
+        if (this.config.tracking_link === "number" && config.tracking_link === "row" && (this.config.layout ?? "full") !== "full") {
+            config.tracking_link = "number";
+        }
 
         // Every status, or none at all, is the same as showing them all, which needs no setting.
         const chosen = (config.statuses ?? []).map(Number);

@@ -10,9 +10,16 @@ export type TrackingLink = "row" | "number" | "none";
 /** Every package, only those coming to the user, or only those the user sent. */
 export type Direction = "all" | "incoming" | "outgoing";
 
+/**
+ * `full` lists every package with its lines, `overview` is for a dashboard looked at from a distance, `compact` lists the
+ * essentials a row a package and `line` is a single row.
+ */
+export type Layout = "full" | "overview" | "compact" | "line";
+
 export interface PackageTrackerCardConfig extends LovelaceCardConfig, SizeConfig {
     /** One sensor of a tracking integration, or several whose packages are shown together. */
     entity: string | string[];
+    layout?: Layout;
     /** Shown at the top of the card. `name`, as older versions documented it, is read as the title. */
     title?: string;
     name?: string;

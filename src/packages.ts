@@ -1,4 +1,4 @@
-import { DELIVERED, FINISHED, STEPS, UNKNOWN } from "./const";
+import { DELIVERED, FINISHED, IN_DELIVERY, READY_FOR_PICKUP, RETURNED, STEPS, UNKNOWN } from "./const";
 import type { HomeAssistant } from "./hass";
 import type { Direction, Shipment } from "./types";
 
@@ -323,6 +323,18 @@ export function formatShort(date: string | null | undefined, style: DateStyle, n
 }
 
 /**
+ * A day shortened for a narrow bar: as `formatShort`, but a day without a time that is today is said in words, as its
+ * date would read like any other.
+ */
+export function formatShortDay(date: string | null | undefined, style: DateStyle, now: number = Date.now()): string {
+    const moment = momentOf(date);
+    if (moment && !moment.timed && moment.at.toDateString() === new Date(now).toDateString()) {
+        return new Intl.RelativeTimeFormat(style.language, { numeric: "auto" }).format(0, "day");
+    }
+    return formatShort(date, style, now);
+}
+
+/**
  * The carrier's own page for a package, as the integration gives it in `tracking_url`.
  * Only web addresses are opened, so a package can't carry a script or another app's link.
  */
@@ -336,4 +348,83 @@ export function trackingUrl(item: Shipment): string | undefined {
     } catch {
         return undefined;
     }
+}
+
+/**
+ * The moment a package shows where there is room for one: the last day to collect it while it waits for pickup, when it is
+ * expected while it is on its way, and the day it arrived once it is delivered. A returned package and one with an
+ * exception have none.
+ */
+export function whenOf(item: Shipment): string | null | undefined {
+    if (item.status === READY_FOR_PICKUP) {
+        return item.pickup_deadline;
+    }
+    if (item.status === DELIVERED) {
+        return item.latest_event_date;
+    }
+    return item.status === RETURNED || item.status === UNKNOWN ? undefined : item.estimated_delivery;
+}
+
+/** A day as short as it can be said in the viewer's language: yesterday, today or tomorrow, else its weekday and date. */
+export function formatDay(date: string | null | undefined, style: DateStyle, now: number = Date.now()): string {
+    const moment = momentOf(date);
+    if (!moment) {
+        return "";
+    }
+    const midnight = (at: Date) => new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime();
+    // Rounded, as a day with a change of clock is an hour shorter or longer.
+    const days = Math.round((midnight(moment.at) - midnight(new Date(now))) / 86_400_000);
+    if (Math.abs(days) <= 1) {
+        return new Intl.RelativeTimeFormat(style.language, { numeric: "auto" }).format(days, "day");
+    }
+    return new Intl.DateTimeFormat(style.language, { weekday: "short", day: "numeric", month: "numeric" }).format(moment.at);
+}
+
+/** What names a package where its number would be too long: who sent it, or who a sent one goes to, else its carrier. */
+export function nameOf(item: Shipment): string {
+    return (isOutgoing(item) ? item.recipient : item.origin) || item.origin_city || item.source || item.shipment_number;
+}
+
+export type HeadlineKind = "ready" | "exception" | "today" | "moving" | "none";
+
+/**
+ * The most pressing thing about the packages, for the layouts that say it in a few words. Incoming packages ready for
+ * pickup come first, as collecting them is the user's to do, a sent one being the recipient's. Then exceptions, then
+ * incoming packages being delivered today, then whatever else is on its way.
+ */
+export interface Headline {
+    kind: HeadlineKind;
+    /** How many packages the kind counts. */
+    count: number;
+    /** The incoming packages ready for pickup, the one whose pickup ends first at the top. */
+    ready: Shipment[];
+    exceptions: Shipment[];
+    today: Shipment[];
+    /** Everything on its way that is neither ready for pickup to the user nor an exception. */
+    moving: Shipment[];
+    /** Of those, the one expected first. */
+    next?: Shipment;
+}
+
+export function headlineOf(packages: Shipment[]): Headline {
+    const live = packages.filter((item) => !FINISHED.includes(item.status));
+    const deadline = (item: Shipment) => Date.parse(item.pickup_deadline ?? "") || Infinity;
+    const ready = live
+        .filter((item) => item.status === READY_FOR_PICKUP && !isOutgoing(item))
+        .sort((one, other) => deadline(one) - deadline(other));
+    const exceptions = live.filter((item) => item.status === UNKNOWN);
+    const today = live.filter((item) => item.status === IN_DELIVERY && !isOutgoing(item));
+    const moving = live.filter((item) => !ready.includes(item) && !exceptions.includes(item));
+    const expected = (item: Shipment) => momentOf(whenOf(item))?.at.getTime() ?? Infinity;
+    const next = [...moving].sort((one, other) => expected(one) - expected(other)).find((item) => expected(item) !== Infinity);
+    const [kind, count]: [HeadlineKind, number] = ready.length
+        ? ["ready", ready.length]
+        : exceptions.length
+          ? ["exception", exceptions.length]
+          : today.length
+            ? ["today", today.length]
+            : moving.length
+              ? ["moving", moving.length]
+              : ["none", 0];
+    return { kind, count, ready, exceptions, today, moving, next };
 }

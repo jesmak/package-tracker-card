@@ -35,20 +35,22 @@
         "6": "Returned to sender",
         "7": "Exception"
     },
-    "direction": {
-        "incoming": "Incoming",
-        "outgoing": "Sent"
-    },
     "editor": {
         "entity": "Tracked accounts",
         "entity_helper": "The accounts whose packages are shown. Packages from several are listed together.",
+        "layout": "Layout",
+        "layout_helper": "Full lists every package with its details. Overview tells at a glance what needs doing. Compact lists the essentials, a row for each package. Line is a single row.",
+        "layout_full": "Full",
+        "layout_overview": "Overview",
+        "layout_compact": "Compact",
+        "layout_line": "Line",
         "title": "Title",
         "title_helper": "If you want no title at all, set it to a space.",
         "icon": "Icon",
         "statuses": "Statuses to show",
         "statuses_helper": "Only packages with one of these statuses are listed. With none chosen, all of them are.",
         "direction": "Direction",
-        "direction_helper": "Incoming packages, sent ones, or both. When the card shows both, an arrow after each package's number says which way it goes. A package whose direction the integration doesn't give is taken as incoming.",
+        "direction_helper": "Incoming packages, sent ones, or both. A package whose direction the integration doesn't give is taken as incoming.",
         "direction_all": "All",
         "direction_incoming": "Incoming",
         "direction_outgoing": "Sent",
@@ -81,5 +83,29 @@
         "tracking_link_row": "The whole row",
         "tracking_link_number": "The shipment number",
         "tracking_link_none": "Nothing"
+    },
+    "layout": {
+        "by": "by",
+        "more_one": "+{count} more",
+        "more_other": "+{count} more",
+        "ready_one": "ready for pickup",
+        "ready_other": "ready for pickup",
+        "exception_one": "exception",
+        "exception_other": "exceptions",
+        "today_one": "arriving today",
+        "today_other": "arriving today",
+        "moving_one": "on the way",
+        "moving_other": "on the way",
+        "none": "no packages on the way",
+        "next": "Next due {day}",
+        "checked": "Checked {ago} ago",
+        "checked_now": "Checked just now",
+        "line_exceptions_one": "{count} exception",
+        "line_exceptions_other": "{count} exceptions",
+        "line_moving_one": "{count} on the way",
+        "line_moving_other": "{count} on the way",
+        "line_sent_one": "{count} sent",
+        "line_sent_other": "{count} sent",
+        "down": "Not answering: {names}"
     }
 }

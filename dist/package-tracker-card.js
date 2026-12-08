@@ -736,6 +736,443 @@ var STEPS = {
 };
 var STEP_COUNT = 6;
 
+// src/layouts.ts
+var LAYOUTS = ["full", "overview", "compact", "line"];
+var OVERVIEW_MIN_ROWS = 3;
+var PICKUP_ROW_PX = 24;
+function overviewSize(heldRows, pickups) {
+  const listable = pickups > 1 ? pickups : 0;
+  const saved = 32 - PICKUP_ROW_PX;
+  const rows = heldRows === void 0 ? OVERVIEW_MIN_ROWS + Math.max(0, Math.ceil((PICKUP_ROW_PX * listable - saved) / 64)) : Math.max(heldRows, OVERVIEW_MIN_ROWS);
+  const spare = 64 * (rows - OVERVIEW_MIN_ROWS);
+  const pickupRows = Math.min(listable, Math.floor((spare + saved) / PICKUP_ROW_PX));
+  const room = spare + (pickupRows ? saved : 0) - PICKUP_ROW_PX * pickupRows;
+  const barRows = 2 + Math.floor(room / 32);
+  return { rows, pickupRows, barRows, spread: room % 32 / (barRows + 1) };
+}
+var COMPACT_ROW_PX = 32;
+var layoutStyles = /* @__PURE__ */ (() => i`
+    /* The status's colour, for the layouts' icons and steps. */
+    .status-1,
+    .status-2 {
+        --pt-tone: var(--info-color, #039be5);
+    }
+
+    .status-3,
+    .status-4 {
+        --pt-tone: var(--state-icon-color, #44739e);
+    }
+
+    .status-5 {
+        --pt-tone: var(--success-color, #43a047);
+    }
+
+    .status-0 {
+        --pt-tone: var(--secondary-text-color);
+    }
+
+    .status-6,
+    .status-7 {
+        --pt-tone: var(--error-color, #db4437);
+    }
+
+    .tone-ready {
+        --pt-tone: var(--success-color, #43a047);
+    }
+
+    .tone-exception {
+        --pt-tone: var(--error-color, #db4437);
+    }
+
+    .tone-today,
+    .tone-moving {
+        --pt-tone: var(--state-icon-color, #44739e);
+    }
+
+    .tone-none {
+        --pt-tone: var(--secondary-text-color);
+    }
+
+    /* The six steps of a package, as the full layout's: segments 4 px high, 2 px apart, done in the status's colour. */
+    .mini-steps {
+        display: flex;
+        gap: 2px;
+        align-items: center;
+        color: var(--pt-tone);
+    }
+
+    .mini-steps span {
+        flex: 1 1 0;
+        height: 4px;
+        border-radius: 2px;
+        background: color-mix(in srgb, var(--secondary-text-color) 22%, transparent);
+        transition: background-color 0.6s ease-out;
+    }
+
+    .mini-steps .done {
+        background: currentColor;
+    }
+
+    .when {
+        text-align: end;
+        white-space: nowrap;
+        color: var(--secondary-text-color);
+    }
+
+    .more {
+        font-size: 12px;
+        color: var(--secondary-text-color);
+    }
+
+    .name {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    /* A part that opens the carrier's page lights on hover, a 12 % tint drawn 4 px past its text. */
+    .opens {
+        position: relative;
+        cursor: pointer;
+        isolation: isolate;
+    }
+
+    .opens::after {
+        content: "";
+        position: absolute;
+        z-index: -1;
+        border-radius: 8px;
+    }
+
+    @media (hover: hover) {
+        .opens:hover::after {
+            background: color-mix(in srgb, var(--secondary-text-color) 12%, transparent);
+        }
+    }
+
+    .opens:focus-visible {
+        outline: 2px solid var(--primary-color);
+        outline-offset: -2px;
+        border-radius: 8px;
+    }
+
+    /*
+     * overview. 16 + 32 + 12 + 32 + 20 + 24 + 8 + 24 + 16 = 184 with the borders out of the 20, three rows exactly, and
+     * overviewSize shares out every row more. The narrow card's 12 px padding leaves 8 px more, which goes to the gaps.
+     */
+    .headline {
+        flex: none;
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        grid-auto-rows: 32px;
+        gap: 0 10px;
+        align-items: center;
+        margin-top: calc(12px + var(--pt-spread, 0px));
+    }
+
+    .narrow .headline {
+        margin-top: calc(16px + var(--pt-spread, 0px));
+    }
+
+    /* Listing packages to collect, its row is theirs, and its count reaches past it into the room around. */
+    .headline.listed {
+        grid-auto-rows: 24px;
+    }
+
+    .headline-count {
+        font-size: 30px;
+        line-height: 32px;
+        font-weight: 500;
+        color: var(--pt-tone);
+    }
+
+    .headline-text {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+    }
+
+    /* With no count the text starts at the card's edge, where the title does. */
+    .headline-text.alone {
+        grid-column: 1 / 3;
+    }
+
+    /* The headline's texts are written to follow a count, so where one starts a line its first letter is a capital. */
+    .headline-what::first-letter,
+    .line-main::first-letter {
+        text-transform: uppercase;
+    }
+
+    .headline-what {
+        font-size: 14px;
+        line-height: 16px;
+        color: var(--pt-tone);
+    }
+
+    .headline-sub,
+    .pickup-row {
+        font-size: 12px;
+        line-height: 16px;
+        color: var(--secondary-text-color);
+    }
+
+    .headline-sub.down {
+        color: var(--warning-color, #ffa600);
+    }
+
+    /* A package to collect, from the card's edge to its code, each on a row of the headline's height. */
+    .pickup-row {
+        grid-column: 1 / 3;
+        font-size: 13px;
+        color: var(--primary-text-color);
+    }
+
+    .pickup-row .by {
+        color: var(--secondary-text-color);
+    }
+
+    .collect {
+        justify-self: end;
+        display: flex;
+        align-items: center;
+        gap: 4px;
+    }
+
+    /* A QR button's place is kept on a row without one, so the codes end in one column. */
+    .collect .no-qr {
+        width: 32px;
+    }
+
+    .bars {
+        flex: none;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: calc(8px + var(--pt-spread, 0px)) 16px;
+        /* The card's borders are inside its height, so they come out of this gap, as the card measures them. */
+        margin-top: calc(20px - var(--pt-borders, 2px) + var(--pt-spread, 0px));
+    }
+
+    .narrow .bars {
+        margin-top: calc(24px - var(--pt-borders, 2px) + var(--pt-spread, 0px));
+    }
+
+    /* The sensors where the bars would be, from where they would start. */
+    .overview .sensors {
+        margin-top: calc(20px - var(--pt-borders, 2px));
+    }
+
+    /* Two lines of pills always fit under the headline, so a narrow card drops their times, which stay in the tooltips. */
+    .narrow.overview .sensors {
+        margin-top: calc(24px - var(--pt-borders, 2px));
+        max-height: 42px;
+        overflow: hidden;
+    }
+
+    .narrow.overview .sensor-time {
+        display: none;
+    }
+
+    .bar {
+        height: 24px;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        min-width: 0;
+    }
+
+    .bar.opens::after {
+        inset: -2px -4px;
+    }
+
+    .bar-label {
+        height: 16px;
+        display: grid;
+        grid-template-columns: var(--pt-columns);
+        align-items: center;
+        gap: 0 4px;
+        font-size: 12px;
+        line-height: 16px;
+    }
+
+    .bar-label > ha-icon {
+        --mdc-icon-size: 14px;
+        display: flex;
+        color: var(--pt-tone);
+    }
+
+    /* The day in words stays laid out out of sight while the short one is shown, so it can still be measured. */
+    .when-short,
+    .short .when-long {
+        position: absolute;
+        right: 0;
+        visibility: hidden;
+    }
+
+    .short .when-short {
+        position: static;
+        visibility: visible;
+    }
+
+    .bar .when {
+        position: relative;
+    }
+
+    /* compact. 32 px rows under a 24 px gap, so an odd number of them ends on the card's rows. */
+    .rows {
+        margin-top: 24px;
+    }
+
+    .row {
+        height: var(--pt-row, 32px);
+        display: grid;
+        grid-template-columns: var(--pt-columns);
+        align-items: center;
+        gap: 0 8px;
+        font-size: 14px;
+        line-height: 20px;
+        color: var(--primary-text-color);
+    }
+
+    .narrow .row {
+        gap: 0 6px;
+    }
+
+    .row + .row {
+        box-shadow: inset 0 1px var(--divider-color);
+    }
+
+    .row.opens::after {
+        inset: 2px -4px;
+    }
+
+    .row > ha-icon {
+        --mdc-icon-size: 18px;
+        display: flex;
+        color: var(--pt-tone);
+    }
+
+    .row .when {
+        font-size: 12px;
+    }
+
+    .row.more-row {
+        display: flex;
+    }
+
+    /*
+     * The button on a row that lights itself. The lit area is 28 px high in a 32 px row, so the hover disc is 22 px, 3 px
+     * off its top and bottom, and ends where the row's content does, 4 px from its end.
+     */
+    .row .icon-button {
+        width: 28px;
+        height: 28px;
+        padding: 3px;
+        background-clip: content-box;
+        /* A grid item at its cell's start ignores a negative end margin. */
+        justify-self: end;
+        margin-inline-end: -3px;
+        --mdc-icon-size: 16px;
+    }
+
+    @media (hover: hover) {
+        .row .icon-button:hover {
+            color: var(--primary-text-color);
+            background-color: color-mix(in srgb, var(--primary-text-color) 24%, transparent);
+        }
+
+        .headline .icon-button:hover {
+            color: var(--primary-text-color);
+            background-color: color-mix(in srgb, var(--primary-text-color) 12%, transparent);
+        }
+    }
+
+    /* line. One row of a sections view, whatever it says. */
+    ha-card.line {
+        flex-direction: row;
+        align-items: center;
+        gap: 10px;
+        height: 56px;
+        padding: 12px;
+    }
+
+    .line .look-disc {
+        --look-state: var(--pt-tone);
+    }
+
+    .line-main {
+        flex: none;
+        font-size: 16px;
+        line-height: 24px;
+        color: var(--pt-tone);
+    }
+
+    /*
+     * The rest in words and as icons lie in one cell, the hidden one keeping its width, so the words can be measured for
+     * whether they fit whichever is shown.
+     */
+    .line-rest {
+        flex: 1 1 auto;
+        min-width: 0;
+        display: grid;
+        justify-items: end;
+        font-size: 13px;
+        line-height: 20px;
+        color: var(--secondary-text-color);
+    }
+
+    .rest-long,
+    .rest-short {
+        grid-area: 1 / 1;
+        max-width: 100%;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .fit-icons .rest-long,
+    .fit-none .rest-long,
+    .rest-short {
+        visibility: hidden;
+    }
+
+    .fit-icons .rest-short {
+        visibility: visible;
+    }
+
+    .rest-short {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+    }
+
+    .rest-item {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        --mdc-icon-size: 16px;
+    }
+
+    .rest-item ha-icon {
+        display: flex;
+    }
+
+    .line-rest .exception {
+        color: var(--error-color, #db4437);
+    }
+
+    .line-rest .down {
+        color: var(--warning-color, #ffa600);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .mini-steps span {
+            transition: none;
+        }
+    }
+`)();
+
 // src/list-size.ts
 var ROW_PX = 56;
 var ROW_GAP_PX = 8;
@@ -837,20 +1274,22 @@ var en_default = {
     "6": "Returned to sender",
     "7": "Exception"
   },
-  direction: {
-    incoming: "Incoming",
-    outgoing: "Sent"
-  },
   editor: {
     entity: "Tracked accounts",
     entity_helper: "The accounts whose packages are shown. Packages from several are listed together.",
+    layout: "Layout",
+    layout_helper: "Full lists every package with its details. Overview tells at a glance what needs doing. Compact lists the essentials, a row for each package. Line is a single row.",
+    layout_full: "Full",
+    layout_overview: "Overview",
+    layout_compact: "Compact",
+    layout_line: "Line",
     title: "Title",
     title_helper: "If you want no title at all, set it to a space.",
     icon: "Icon",
     statuses: "Statuses to show",
     statuses_helper: "Only packages with one of these statuses are listed. With none chosen, all of them are.",
     direction: "Direction",
-    direction_helper: "Incoming packages, sent ones, or both. When the card shows both, an arrow after each package's number says which way it goes. A package whose direction the integration doesn't give is taken as incoming.",
+    direction_helper: "Incoming packages, sent ones, or both. A package whose direction the integration doesn't give is taken as incoming.",
     direction_all: "All",
     direction_incoming: "Incoming",
     direction_outgoing: "Sent",
@@ -883,6 +1322,30 @@ var en_default = {
     tracking_link_row: "The whole row",
     tracking_link_number: "The shipment number",
     tracking_link_none: "Nothing"
+  },
+  layout: {
+    by: "by",
+    more_one: "+{count} more",
+    more_other: "+{count} more",
+    ready_one: "ready for pickup",
+    ready_other: "ready for pickup",
+    exception_one: "exception",
+    exception_other: "exceptions",
+    today_one: "arriving today",
+    today_other: "arriving today",
+    moving_one: "on the way",
+    moving_other: "on the way",
+    none: "no packages on the way",
+    next: "Next due {day}",
+    checked: "Checked {ago} ago",
+    checked_now: "Checked just now",
+    line_exceptions_one: "{count} exception",
+    line_exceptions_other: "{count} exceptions",
+    line_moving_one: "{count} on the way",
+    line_moving_other: "{count} on the way",
+    line_sent_one: "{count} sent",
+    line_sent_other: "{count} sent",
+    down: "Not answering: {names}"
   }
 };
 
@@ -924,20 +1387,22 @@ var fi_default = {
     "6": "Palautettu l\xE4hett\xE4j\xE4lle",
     "7": "Poikkeama"
   },
-  direction: {
-    incoming: "Saapuva",
-    outgoing: "L\xE4hetetty"
-  },
   editor: {
     entity: "Seurattavat tilit",
     entity_helper: "Tilit, joiden paketit n\xE4ytet\xE4\xE4n. Useamman tilin paketit listataan yhdess\xE4.",
+    layout: "Asettelu",
+    layout_helper: "T\xE4ysi listaa jokaisen paketin tietoineen. Yleiskuva kertoo yhdell\xE4 silm\xE4yksell\xE4, mit\xE4 pit\xE4\xE4 tehd\xE4. Tiivis listaa olennaisen, rivi pakettia kohden. Rivi on yksi ainoa rivi.",
+    layout_full: "T\xE4ysi",
+    layout_overview: "Yleiskuva",
+    layout_compact: "Tiivis",
+    layout_line: "Rivi",
     title: "Otsikko",
     title_helper: "Jos et halua otsikkoa ollenkaan, laita sis\xE4ll\xF6ksi v\xE4lily\xF6nti.",
     icon: "Kuvake",
     statuses: "N\xE4ytett\xE4v\xE4t tilat",
     statuses_helper: "Listalla n\xE4ytet\xE4\xE4n vain paketit, joilla on jokin n\xE4ist\xE4 tiloista. Jos mit\xE4\xE4n ei ole valittu, n\xE4ytet\xE4\xE4n kaikki.",
     direction: "Suunta",
-    direction_helper: "Saapuvat paketit, l\xE4hetetyt tai molemmat. Kun kortti n\xE4ytt\xE4\xE4 molemmat, nuoli paketin tunnuksen per\xE4ss\xE4 kertoo, kumpaan suuntaan se kulkee. Paketti, jonka suuntaa integraatio ei kerro, tulkitaan saapuvaksi.",
+    direction_helper: "Saapuvat paketit, l\xE4hetetyt tai molemmat. Paketti, jonka suuntaa integraatio ei kerro, tulkitaan saapuvaksi.",
     direction_all: "Kaikki",
     direction_incoming: "Saapuvat",
     direction_outgoing: "L\xE4hetetyt",
@@ -970,6 +1435,30 @@ var fi_default = {
     tracking_link_row: "Koko rivilt\xE4",
     tracking_link_number: "L\xE4hetystunnuksesta",
     tracking_link_none: "Ei mist\xE4\xE4n"
+  },
+  layout: {
+    by: "viimeist\xE4\xE4n",
+    more_one: "+{count} muu",
+    more_other: "+{count} muuta",
+    ready_one: "noudettavissa",
+    ready_other: "noudettavissa",
+    exception_one: "poikkeama",
+    exception_other: "poikkeamaa",
+    today_one: "toimitetaan t\xE4n\xE4\xE4n",
+    today_other: "toimitetaan t\xE4n\xE4\xE4n",
+    moving_one: "matkalla",
+    moving_other: "matkalla",
+    none: "ei paketteja matkalla",
+    next: "Seuraava arviolta {day}",
+    checked: "Tarkistettu {ago} sitten",
+    checked_now: "Tarkistettu juuri nyt",
+    line_exceptions_one: "{count} poikkeama",
+    line_exceptions_other: "{count} poikkeamaa",
+    line_moving_one: "{count} matkalla",
+    line_moving_other: "{count} matkalla",
+    line_sent_one: "{count} l\xE4hetetty",
+    line_sent_other: "{count} l\xE4hetetty\xE4",
+    down: "Ei vastaa: {names}"
   }
 };
 
@@ -1009,6 +1498,7 @@ function browserLanguage() {
 
 // src/editor.ts
 var DEFAULTS = {
+  layout: "full",
   show_progress: true,
   show_pickup: true,
   show_details: false,
@@ -1039,19 +1529,27 @@ function dropdown(name, values, text) {
 }
 var toggle = (name) => ({ name, selector: { boolean: {} } });
 function schema(hass, config, text) {
+  const layout = config.layout ?? "full";
+  const full = layout === "full";
+  const headed = layout !== "line";
+  const listed = full || layout === "compact";
   const direction = config.direction ?? "all";
   const held = heightStyle(config, "grid") !== "";
+  const number = (name) => ({ name, selector: { number: { min: 1, max: 50, step: 1, mode: "box" } } });
   return [
     {
       name: "entity",
       required: true,
       selector: { entity: { multiple: true, include_entities: trackingEntities(hass) } }
     },
-    { name: "title", selector: { text: {} } },
-    { name: "icon", selector: { icon: {} } },
+    dropdown("layout", LAYOUTS, text),
+    ...headed ? [
+      { name: "title", selector: { text: {} } },
+      { name: "icon", selector: { icon: {} } }
+    ] : [],
     dropdown("direction", ["all", "incoming", "outgoing"], text),
-    ...direction === "outgoing" ? [] : [{ name: "max_events", selector: { number: { min: 1, max: 50, step: 1, mode: "box" } } }],
-    ...direction === "incoming" ? [] : [{ name: "max_sent_events", selector: { number: { min: 1, max: 50, step: 1, mode: "box" } } }],
+    ...listed && direction !== "outgoing" ? [number("max_events")] : [],
+    ...listed && direction !== "incoming" ? [number("max_sent_events")] : [],
     {
       name: "statuses",
       selector: {
@@ -1062,19 +1560,21 @@ function schema(hass, config, text) {
         }
       }
     },
-    ...held ? [] : [{ name: "list_rows", selector: { number: { min: 1, max: 20, step: 1, mode: "box" } } }],
-    dropdown("tracking_link", ["row", "number", "none"], text),
-    toggle("show_progress"),
-    toggle("show_latest_event"),
-    toggle("show_latest_event_message"),
-    toggle("show_latest_event_location"),
-    toggle("show_origin"),
-    toggle("show_destination"),
-    toggle("show_pickup"),
-    dropdown("pickup_code", ["hidden", "always", "toggle"], text),
-    toggle("show_details"),
-    ...held ? [] : [toggle("wrap_text")],
-    toggle("show_sensors")
+    ...listed && !held ? [{ name: "list_rows", selector: { number: { min: 1, max: 20, step: 1, mode: "box" } } }] : [],
+    // Only `full` has a number to open the page from, and `line` opens nothing.
+    ...headed ? [dropdown("tracking_link", full ? ["row", "number", "none"] : ["row", "none"], text)] : [],
+    ...full ? [
+      toggle("show_progress"),
+      toggle("show_latest_event"),
+      toggle("show_latest_event_message"),
+      toggle("show_latest_event_location"),
+      toggle("show_origin"),
+      toggle("show_destination"),
+      toggle("show_pickup")
+    ] : [],
+    ...headed ? [dropdown("pickup_code", ["hidden", "always", "toggle"], text)] : [],
+    ...full ? [toggle("show_details"), ...held ? [] : [toggle("wrap_text")]] : [],
+    ...headed ? [toggle("show_sensors")] : []
   ];
 }
 var PackageTrackerCardEditor = class extends i4 {
@@ -1091,10 +1591,11 @@ var PackageTrackerCardEditor = class extends i4 {
     }
     const entity = typeof this.config.entity === "string" ? [this.config.entity] : this.config.entity;
     const statuses = (this.config.statuses?.length ? this.config.statuses : STATUSES).map(String);
+    const link = this.config.tracking_link === "number" && (this.config.layout ?? "full") !== "full" ? { tracking_link: "row" } : {};
     return b2`
             <ha-form
                 .hass=${this.hass}
-                .data=${{ ...DEFAULTS, list_rows: DEFAULT_LIST_ROWS, ...this.config, entity, statuses }}
+                .data=${{ ...DEFAULTS, list_rows: DEFAULT_LIST_ROWS, ...this.config, entity, statuses, ...link }}
                 .schema=${schema(this.hass, this.config, (key) => this.text(key))}
                 .computeLabel=${(entry) => this.text(`editor.${entry.name}`)}
                 .computeHelper=${(entry) => this.helper(entry.name)}
@@ -1104,6 +1605,9 @@ var PackageTrackerCardEditor = class extends i4 {
   }
   valueChanged(event) {
     const config = { ...event.detail.value };
+    if (this.config.tracking_link === "number" && config.tracking_link === "row" && (this.config.layout ?? "full") !== "full") {
+      config.tracking_link = "number";
+    }
     const chosen = (config.statuses ?? []).map(Number);
     const statuses = STATUSES.filter((status) => chosen.includes(status));
     if (statuses.length === 0 || statuses.length === STATUSES.length) {
@@ -1597,6 +2101,13 @@ function formatShort(date, style, now = Date.now()) {
   }
   return new Intl.DateTimeFormat(style.language, { day: "numeric", month: "numeric" }).format(moment2.at);
 }
+function formatShortDay(date, style, now = Date.now()) {
+  const moment2 = momentOf(date);
+  if (moment2 && !moment2.timed && moment2.at.toDateString() === new Date(now).toDateString()) {
+    return new Intl.RelativeTimeFormat(style.language, { numeric: "auto" }).format(0, "day");
+  }
+  return formatShort(date, style, now);
+}
 function trackingUrl(item) {
   if (typeof item.tracking_url !== "string") {
     return void 0;
@@ -1607,6 +2118,42 @@ function trackingUrl(item) {
   } catch {
     return void 0;
   }
+}
+function whenOf(item) {
+  if (item.status === READY_FOR_PICKUP) {
+    return item.pickup_deadline;
+  }
+  if (item.status === DELIVERED) {
+    return item.latest_event_date;
+  }
+  return item.status === RETURNED || item.status === UNKNOWN ? void 0 : item.estimated_delivery;
+}
+function formatDay(date, style, now = Date.now()) {
+  const moment2 = momentOf(date);
+  if (!moment2) {
+    return "";
+  }
+  const midnight = (at) => new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime();
+  const days = Math.round((midnight(moment2.at) - midnight(new Date(now))) / 864e5);
+  if (Math.abs(days) <= 1) {
+    return new Intl.RelativeTimeFormat(style.language, { numeric: "auto" }).format(days, "day");
+  }
+  return new Intl.DateTimeFormat(style.language, { weekday: "short", day: "numeric", month: "numeric" }).format(moment2.at);
+}
+function nameOf(item) {
+  return (isOutgoing(item) ? item.recipient : item.origin) || item.origin_city || item.source || item.shipment_number;
+}
+function headlineOf(packages) {
+  const live = packages.filter((item) => !FINISHED.includes(item.status));
+  const deadline = (item) => Date.parse(item.pickup_deadline ?? "") || Infinity;
+  const ready = live.filter((item) => item.status === READY_FOR_PICKUP && !isOutgoing(item)).sort((one, other) => deadline(one) - deadline(other));
+  const exceptions = live.filter((item) => item.status === UNKNOWN);
+  const today = live.filter((item) => item.status === IN_DELIVERY && !isOutgoing(item));
+  const moving = live.filter((item) => !ready.includes(item) && !exceptions.includes(item));
+  const expected = (item) => momentOf(whenOf(item))?.at.getTime() ?? Infinity;
+  const next = [...moving].sort((one, other) => expected(one) - expected(other)).find((item) => expected(item) !== Infinity);
+  const [kind, count] = ready.length ? ["ready", ready.length] : exceptions.length ? ["exception", exceptions.length] : today.length ? ["today", today.length] : moving.length ? ["moving", moving.length] : ["none", 0];
+  return { kind, count, ready, exceptions, today, moving, next };
 }
 
 // node_modules/qrcode-generator/dist/qrcode.mjs
@@ -3275,6 +3822,16 @@ var DOTS_PX = 56;
 var GAP_PX = 8;
 var SLACK_PX = 0.01;
 var px = (value) => Number.parseFloat(value ?? "") || 0;
+var NAME_PX = 64;
+var ICON_PX = 14;
+var BAR_GAP_PX = 4;
+var HEADLINE_ICONS = {
+  ready: "mdi:check-decagram",
+  exception: "mdi:alert-circle",
+  today: "mdi:human-dolly",
+  moving: "mdi:truck-delivery",
+  none: "mdi:package-variant-closed"
+};
 var registry = window;
 registry.customCards = registry.customCards ?? [];
 registry.customCards.push({
@@ -3291,6 +3848,8 @@ var PackageTrackerCard = class extends i4 {
     this.narrow = false;
     this.dots = false;
     this.shortTime = false;
+    this.overviewShort = false;
+    this.lineFit = "words";
     this.resizes = typeof ResizeObserver === "undefined" ? void 0 : new ResizeObserver(() => this.measureSoon());
     new ScrollFade(
       this,
@@ -3315,19 +3874,21 @@ var PackageTrackerCard = class extends i4 {
     const badLink = config?.tracking_link != null && !["row", "number", "none"].includes(config.tracking_link);
     const badDirection = config?.direction != null && !["all", "incoming", "outgoing"].includes(config.direction);
     const badCode = config?.pickup_code != null && !["hidden", "always", "toggle"].includes(config.pickup_code);
+    const badLayout = config?.layout != null && !LAYOUTS.includes(config.layout);
     const badTypes = config?.hide_scrollbar != null && typeof config.hide_scrollbar !== "boolean" || config?.title != null && typeof config.title !== "string" || config?.icon != null && typeof config.icon !== "string";
-    if (noEntity || badCount || badStatuses || badLink || badDirection || badCode || badTypes) {
+    if (noEntity || badCount || badStatuses || badLink || badDirection || badCode || badLayout || badTypes) {
       throw new Error(translate(browserLanguage(), "common.invalid_configuration"));
     }
     const removed = removedOptions(config);
     if (removed.length > 0) {
       throw new Error(translate(browserLanguage(), "common.removed_options").replace("{options}", removed.join(", ")));
     }
-    if (!validRows(config, MIN_ROWS)) {
-      throw new Error(translate(browserLanguage(), "common.invalid_rows").replace("{min}", String(MIN_ROWS)));
+    const least = config.layout === "line" ? 1 : MIN_ROWS;
+    if (!validRows(config, least)) {
+      throw new Error(translate(browserLanguage(), "common.invalid_rows").replace("{min}", String(least)));
     }
-    if (!validHeight(config, MIN_ROWS)) {
-      throw new Error(translate(browserLanguage(), "common.invalid_height").replace("{min}", String(rowsHeight(MIN_ROWS))));
+    if (!validHeight(config, least)) {
+      throw new Error(translate(browserLanguage(), "common.invalid_height").replace("{min}", String(rowsHeight(least))));
     }
     if (!validListRows(config)) {
       throw new Error(translate(browserLanguage(), "common.invalid_list_rows"));
@@ -3338,16 +3899,41 @@ var PackageTrackerCard = class extends i4 {
   sized() {
     return this.config ? { ...this.config, list_rows: this.config.list_rows ?? DEFAULT_LIST_ROWS } : {};
   }
+  layoutOf() {
+    return this.config?.layout ?? "full";
+  }
   getCardSize() {
-    return cardSize(this.sized());
+    const layout = this.layoutOf();
+    if (layout === "line") {
+      return 2;
+    }
+    return layout === "overview" ? Math.ceil(rowsHeight(this.overviewRows() ?? OVERVIEW_MIN_ROWS) / 50) : cardSize(this.sized());
   }
   /**
    * In a sections view the card takes a whole section by default and is never narrower than three quarters of one. With
    * no rows or height of its own it follows its content, which the layout tab calls automatic.
    */
   getGridOptions() {
+    if (this.layoutOf() === "line") {
+      return { columns: 12, min_columns: 6, rows: 1, min_rows: 1, max_rows: 1 };
+    }
     const rows = gridRows(this.config ?? {});
     return { columns: 12, min_columns: 9, min_rows: MIN_ROWS, ...rows === void 0 ? {} : { rows } };
+  }
+  /**
+   * The rows `overview` is held to, by the layout tab, `rows` or `height`, or nothing while it follows its content. A
+   * height in pixels holds it to the whole rows that fit in it.
+   */
+  overviewRows() {
+    const config = this.config ?? {};
+    const tab = config.grid_options ? config.grid_options.rows : config.layout_options?.grid_rows;
+    if (this.layout === "grid" && typeof tab === "number") {
+      return tab;
+    }
+    if (typeof config.rows === "number") {
+      return config.rows;
+    }
+    return typeof config.height === "number" ? Math.floor((config.height + 8) / 64) : void 0;
   }
   /** Back on the page, such as from another view, the card is followed and measured again without waiting for its data. */
   connectedCallback() {
@@ -3356,10 +3942,11 @@ var PackageTrackerCard = class extends i4 {
       this.requestUpdate();
     }
     this.clock = setInterval(() => {
-      if (this.renderRoot.querySelector(".sensors")) {
+      if (this.layoutOf() !== "full" || this.renderRoot.querySelector(".sensors")) {
         this.requestUpdate();
       }
     }, 6e4);
+    void document.fonts?.ready.then(() => this.measureSoon());
   }
   disconnectedCallback() {
     super.disconnectedCallback();
@@ -3378,6 +3965,21 @@ var PackageTrackerCard = class extends i4 {
       const width = this.renderRoot.querySelector("ha-card")?.offsetWidth ?? 0;
       if (width > 0 && width < NARROW_PX !== this.narrow) {
         this.narrow = !this.narrow;
+        return;
+      }
+      const layout = this.layoutOf();
+      if (layout === "line") {
+        this.fitLine();
+        return;
+      }
+      if (layout === "overview") {
+        this.fitOverview();
+      }
+      if (layout !== "full") {
+        this.fitWhen();
+        if (layout === "compact" && !this.fitRows()) {
+          this.fillCompact();
+        }
         return;
       }
       if (this.fitProgress()) {
@@ -3419,6 +4021,94 @@ var PackageTrackerCard = class extends i4 {
     this.dots = dots;
     this.shortTime = shortTime;
     return true;
+  }
+  /** The times' column is as wide as the widest time shown, so what stands beside it lines up. */
+  fitWhen() {
+    const shown = this.layoutOf() === "overview" ? this.overviewShort ? ".when-short" : ".when-long" : ".when";
+    const widths = [...this.renderRoot.querySelectorAll(shown)].map((time) => {
+      const range = document.createRange();
+      range.selectNodeContents(time);
+      return range.getBoundingClientRect().width;
+    });
+    this.style.setProperty("--pt-when", `${Math.ceil(Math.max(0, ...widths))}px`);
+  }
+  /**
+   * A bar of `overview` leaves its name at least `NAME_PX`, or it says its day as a clock time
+   * or a date. The days in words stay laid out, out of sight, so they can be measured whichever is shown.
+   */
+  fitOverview() {
+    const card = this.renderRoot.querySelector("ha-card");
+    if (card) {
+      const style = getComputedStyle(card);
+      this.style.setProperty("--pt-borders", `${px(style.borderTopWidth) + px(style.borderBottomWidth)}px`);
+    }
+    const label = this.renderRoot.querySelector(".bar-label");
+    if (!label) {
+      return;
+    }
+    const days = [...this.renderRoot.querySelectorAll(".when-long")].map((day2) => day2.getBoundingClientRect().width);
+    const day = days.length ? Math.max(...days) + BAR_GAP_PX : 0;
+    const short = label.clientWidth < ICON_PX + BAR_GAP_PX + NAME_PX + day;
+    if (short !== this.overviewShort) {
+      this.overviewShort = short;
+    }
+  }
+  /**
+   * Held, with limits that leave more packages than its list has room for, `compact` shows the rows that fit and a last
+   * one for the rest. Says whether that changed, as the card then draws itself again.
+   */
+  fitRows() {
+    const list = this.renderRoot.querySelector("ha-card > .list");
+    const limited = this.config?.max_events != null || this.config?.max_sent_events != null;
+    const held = heightStyle(this.config ?? {}, this.layout) !== "";
+    const fit = list && limited && held ? Math.max(1, Math.floor((list.clientHeight + SLACK_PX) / COMPACT_ROW_PX)) : void 0;
+    if (fit === this.rowsFit) {
+      return false;
+    }
+    this.rowsFit = fit;
+    return true;
+  }
+  /**
+   * `compact` ends on a whole row as `full` does, on a sections view's automatic rows, and a list that scrolls gets what
+   * that leaves over. A list that doesn't scroll shares it between its rows instead, so it never gathers under the last
+   * one: less than a row, as whole rows leave, and the same goes for a held card a little taller than its rows.
+   */
+  fillCompact() {
+    const card = this.renderRoot.querySelector("ha-card");
+    const list = card?.querySelector(":scope > .list");
+    if (!card) {
+      return;
+    }
+    const count = list?.childElementCount ?? 0;
+    const natural = count * COMPACT_ROW_PX;
+    let share = 0;
+    if (this.layout === "grid" && heightStyle(this.config ?? {}, this.layout) === "") {
+      const box = card.getBoundingClientRect();
+      const style = getComputedStyle(card);
+      const foot = px(style.paddingBottom) + px(style.borderBottomWidth);
+      if (!list) {
+        const end = card.lastElementChild?.getBoundingClientRect().bottom ?? box.top;
+        card.style.minHeight = `${wholeRows(end - box.top + foot - SLACK_PX)}px`;
+      } else {
+        const rest = list.getBoundingClientRect().top - box.top + foot;
+        const fill = filledHeights(rest, natural, listHeight(this.sized()));
+        card.style.minHeight = `${fill.card}px`;
+        if (fill.list === void 0) {
+          list.style.removeProperty("max-height");
+          share = (fill.card - rest - natural) / count;
+        } else {
+          list.style.maxHeight = `${fill.list}px`;
+        }
+      }
+    } else {
+      card.style.minHeight = "";
+      list?.style.removeProperty("max-height");
+      const spare = (list?.clientHeight ?? 0) - natural;
+      if (heightStyle(this.config ?? {}, this.layout) !== "" && count && spare > 0 && spare < 64) {
+        share = spare / count;
+      }
+    }
+    this.style.setProperty("--pt-row", `${COMPACT_ROW_PX + Math.max(0, share)}px`);
   }
   /**
    * A time against the card's right edge is pulled out by the room its font leaves after its last character, so its last
@@ -3519,10 +4209,19 @@ var PackageTrackerCard = class extends i4 {
                 <div class="message">${this.text("common.no_entity")} ${missing.join(", ")}</div>
             </ha-card>`;
     }
+    const layout = this.layoutOf();
+    if (layout === "overview") {
+      return this.renderOverview(classes);
+    }
+    if (layout === "compact") {
+      return this.renderCompact(classes);
+    }
+    if (layout === "line") {
+      return this.renderLine();
+    }
     const packages = this.shown(this.hass, this.config);
     const sensors = sensorsOf(this.hass, this.config.entity);
     const named = packages.length === 0 && this.config.show_sensors !== false ? sensors : sensors.filter((sensor) => !sensor.available);
-    const marked = (this.config.direction ?? "all") === "all";
     return b2`
             <ha-card class=${classes} style=${this.cardStyle()}>
                 ${this.header(this.chosen(this.hass, this.config))}
@@ -3531,7 +4230,7 @@ var PackageTrackerCard = class extends i4 {
                               ${c4(
       packages,
       (item) => item.shipment_number,
-      (item) => this.shipment(item, marked)
+      (item) => this.shipment(item)
     )}
                           </div>` : A}
                 ${this.qrDialog()}
@@ -3559,7 +4258,7 @@ var PackageTrackerCard = class extends i4 {
    * The header row: the icon, the title, and at its right how many packages are on their way in each direction the card
    * lists. A title of only spaces is none.
    */
-  header(chosen) {
+  header(chosen, down = []) {
     const given = this.config?.title ?? this.text("common.title");
     const title = given.trim() ? given : "";
     const icon = this.config?.icon;
@@ -3571,14 +4270,25 @@ var PackageTrackerCard = class extends i4 {
             ${icon ? b2`<span class="look-disc"><ha-icon icon=${icon}></ha-icon></span>` : A}
             <span class="look-title" title=${title || A}>${title}</span>
             ${this.config && entities(this.config.entity).length ? b2`<span class="counts">
-                          ${direction === "outgoing" ? A : this.count("mdi:arrow-down", incoming, "common.incoming_moving")}
-                          ${direction === "incoming" ? A : this.count("mdi:arrow-up", outgoing, "common.outgoing_moving")}
+                          ${down.length ? this.downPill(down) : A}
+                          ${direction === "outgoing" ? A : this.count("mdi:arrow-down", incoming, "common.incoming_moving", direction === "all" ? "incoming" : "")}
+                          ${direction === "incoming" ? A : this.count("mdi:arrow-up", outgoing, "common.outgoing_moving", direction === "all" ? "sent" : "")}
                       </span>` : A}
         </div>`;
   }
-  count(icon, count, key) {
+  /** The sensors that don't answer, as an icon in the header where the card has no other place to say it. */
+  downPill(down) {
+    const text = this.text("layout.down").replace("{names}", down.map((sensor) => sensor.short).join(", "));
+    return b2`<span class="pill down" title=${text} aria-label=${text}><ha-icon icon="mdi:cloud-off-outline"></ha-icon></span>`;
+  }
+  /** A count in the header, in the colour of its direction's packages while the card lists both. */
+  count(icon, count, key, tone) {
     const label = `${this.text(key)} ${count}`;
-    return b2`<span class="pill" title=${label}><ha-icon icon=${icon}></ha-icon>${count}</span>`;
+    return b2`<span class="pill ${tone}" title=${label}><ha-icon icon=${icon}></ha-icon>${count}</span>`;
+  }
+  /** A sent package's name or number has the colour of its pill in the header, while the card lists both directions. */
+  sentClass(item) {
+    return (this.config?.direction ?? "all") === "all" && isOutgoing(item) ? "sent" : "";
   }
   /** A sensor's short name and how long since it read its packages, with the full line as its tooltip. */
   chip(sensor) {
@@ -3594,6 +4304,275 @@ var PackageTrackerCard = class extends i4 {
     const state = !sensor.available ? this.text("common.unavailable") : sensor.checked ? `${this.text("common.checked")} ${ago(sensor.checked, this.language()) ?? this.text("common.just_now")}` : "";
     return state ? `${sensor.name} \xB7 ${state}` : sensor.name;
   }
+  /**
+   * `overview`: the header, the most pressing thing as a large count with two small lines beside it, a row under it for
+   * every other incoming package ready for pickup, and the packages as bars in two columns.
+   */
+  renderOverview(classes) {
+    const config = this.config;
+    const chosen = this.chosen(this.hass, config);
+    const packages = sortPackages(chosen);
+    const headline = headlineOf(chosen);
+    const ready = headline.kind === "ready" ? headline.ready : [];
+    const size = overviewSize(this.overviewRows(), ready.length);
+    const listed = ready.slice(0, size.pickupRows);
+    const cells = size.barRows * 2;
+    const shown = packages.length > cells ? packages.slice(0, cells - 1) : packages;
+    const days = shown.some((item) => whenOf(item));
+    const columns = days ? "14px minmax(0, 1fr) var(--pt-when, auto)" : "14px minmax(0, 1fr)";
+    const single = listed.length ? void 0 : ready[0];
+    const sensors = sensorsOf(this.hass, config.entity);
+    const named = chosen.length ? [] : config.show_sensors === false ? sensors.filter((sensor) => !sensor.available) : [...sensors.filter((sensor) => !sensor.available), ...sensors.filter((sensor) => sensor.available)];
+    const anyQr = this.codeShown() && ready.some((item) => item.pickup_qr);
+    const style = `${heightStyle(config, this.layout) || `height: ${rowsHeight(size.rows)}px`}; --pt-columns: ${columns}; --pt-spread: ${size.spread}px`;
+    return b2`
+            <ha-card class="${classes} overview ${this.overviewShort ? "short" : ""}" style=${style}>
+                ${this.header(chosen, headline.kind === "ready" ? sensors.filter((sensor) => !sensor.available) : [])}
+                <div class="headline tone-${headline.kind} ${listed.length ? "listed" : ""}">
+                    ${headline.count ? b2`<span class="headline-count">${headline.count}</span>` : A}
+                    <span class="headline-text ${headline.count ? "" : "alone"}">
+                        <span class="headline-what name">${this.headlineWhat(headline)}</span>
+                        ${listed.length || named.length ? A : this.headlineSub(headline)}
+                    </span>
+                    ${single ? this.collect(single, anyQr) : b2`<span></span>`}
+                    ${listed.map(
+      (item) => b2`<span class="pickup-row name"
+                                    >${this.placeOrName(item)}<span class="by">
+                                        · ${this.text("layout.by")} ${this.day(item.pickup_deadline)}</span
+                                    ></span
+                                >
+                                ${this.collect(item, anyQr)}`
+    )}
+                </div>
+                ${named.length ? b2`<div class="sensors">${named.map((sensor) => this.chip(sensor))}</div>` : b2`<div class="bars">
+                              ${shown.map((item) => this.bar(item, days))}
+                              ${packages.length > shown.length ? b2`<span class="bar more">${this.plural("layout.more", packages.length - shown.length)}</span>` : A}
+                          </div>`}
+                ${this.qrDialog()}
+            </ha-card>
+        `;
+  }
+  /**
+   * `compact`: a row a package, with its icon, name, arrow, steps and time, and a button for a package to collect. What the
+   * limits leave out is a last row of its own, and without limits the list scrolls past `list_rows`, as `full` does.
+   */
+  renderCompact(classes) {
+    const config = this.config;
+    const chosen = this.chosen(this.hass, config);
+    const limited = config.max_events != null || config.max_sent_events != null;
+    let shown = this.shown(this.hass, config);
+    if (limited && this.rowsFit !== void 0 && shown.length + Number(chosen.length > shown.length) > this.rowsFit) {
+      shown = shown.slice(0, Math.max(0, this.rowsFit - 1));
+    }
+    const left = chosen.length - shown.length;
+    const sensors = sensorsOf(this.hass, config.entity);
+    const named = chosen.length === 0 && config.show_sensors !== false ? sensors : sensors.filter((sensor) => !sensor.available);
+    const days = shown.some((item) => whenOf(item));
+    const button = shown.some((item) => this.collectable(item));
+    const columns = ["18px minmax(0, 1fr) 58px", days ? "var(--pt-when, auto)" : "", button ? "28px" : ""].filter(Boolean).join(" ");
+    return b2`
+            <ha-card class="${classes} compact" style="${this.cardStyle()}; --pt-columns: ${columns}">
+                ${this.header(chosen)}
+                ${named.length ? b2`<div class="sensors">${named.map((sensor) => this.chip(sensor))}</div>` : A}
+                ${shown.length ? b2`<div class="list look-scroll rows">
+                              ${c4(
+      shown,
+      (item) => item.shipment_number,
+      (item) => this.row(item, days, button)
+    )}
+                              ${limited && left > 0 ? b2`<div class="row more-row"><span class="more">${this.plural("layout.more", left)}</span></div>` : A}
+                          </div>` : A}
+                ${this.qrDialog()}
+            </ha-card>
+        `;
+  }
+  /** `line`: one row, the most pressing thing in words and the rest in short at its end. */
+  renderLine() {
+    const config = this.config;
+    const headline = headlineOf(this.chosen(this.hass, config));
+    const parts = [];
+    if (headline.kind !== "exception" && headline.exceptions.length) {
+      const count = headline.exceptions.length;
+      parts.push({ tone: "exception", icon: "mdi:alert-circle", short: count, long: this.plural("layout.line_exceptions", count) });
+    }
+    if (headline.kind !== "moving") {
+      const incoming = headline.moving.filter(
+        (item) => !isOutgoing(item) && !(headline.kind === "today" && item.status === IN_DELIVERY)
+      ).length;
+      const sent = headline.moving.filter((item) => isOutgoing(item)).length;
+      if (incoming) {
+        parts.push({ icon: "mdi:truck-delivery", short: incoming, long: this.plural("layout.line_moving", incoming) });
+      }
+      if (sent) {
+        parts.push({ icon: "mdi:arrow-up", short: sent, long: this.plural("layout.line_sent", sent), minor: true });
+      }
+    }
+    const down = sensorsOf(this.hass, config.entity).filter((sensor) => !sensor.available);
+    if (down.length) {
+      const long = this.text("layout.down").replace("{names}", down.map((sensor) => sensor.short).join(", "));
+      parts.push({ tone: "down", icon: "mdi:cloud-off-outline", long });
+    }
+    const what = this.headlineWhat(headline);
+    return b2`
+            <ha-card class="line tone-${headline.kind} fit-${this.lineFit}">
+                <span class="look-disc"><ha-icon icon=${HEADLINE_ICONS[headline.kind]}></ha-icon></span>
+                <span class="line-main">${headline.count ? `${headline.count} ${what}` : what}</span>
+                <span class="line-rest">
+                    <span class="rest-long" aria-hidden=${this.lineFit === "words" ? "false" : "true"}
+                        >${parts.map((part, index) => b2`${index ? " \xB7 " : ""}<span class=${part.tone ?? ""}>${part.long}</span>`)}</span
+                    >
+                    <span class="rest-short" aria-hidden=${this.lineFit === "icons" ? "false" : "true"}>
+                        ${parts.filter((part) => !part.minor).map(
+      (part) => b2`<span class="rest-item ${part.tone ?? ""}" title=${part.long} aria-label=${part.long}
+                                        ><ha-icon icon=${part.icon}></ha-icon>${part.short ?? A}</span
+                                    >`
+    )}
+                    </span>
+                </span>
+            </ha-card>
+        `;
+  }
+  /**
+   * `line` says the rest in words while they fit beside the headline, then as the most pressing icons with their
+   * counts, and then not at all. Both forms are always laid out, so each can be measured whichever is shown.
+   */
+  fitLine() {
+    const fits = (selector) => {
+      const part = this.renderRoot.querySelector(selector);
+      return !part || part.scrollWidth <= part.clientWidth + SLACK_PX;
+    };
+    const fit = fits(".rest-long") ? "words" : fits(".rest-short") ? "icons" : "none";
+    if (fit !== this.lineFit) {
+      this.lineFit = fit;
+    }
+  }
+  headlineWhat(headline) {
+    return headline.kind === "none" ? this.text("layout.none") : this.plural(`layout.${headline.kind}`, headline.count);
+  }
+  /**
+   * The headline's second line: where and by when to collect the package it names, an exception's carrier and event, who
+   * the packages being delivered today come from, or when the next one is expected. With nothing on its way, when the
+   * sensors last checked. A sensor that doesn't answer takes its place, but for a package to collect.
+   */
+  headlineSub(headline) {
+    const sensors = sensorsOf(this.hass, this.config.entity);
+    const down = sensors.filter((sensor) => !sensor.available);
+    if (down.length && headline.kind !== "ready") {
+      const text2 = this.text("layout.down").replace("{names}", down.map((sensor) => sensor.short).join(", "));
+      return b2`<span class="headline-sub down name" title=${text2}>${text2}</span>`;
+    }
+    const first = headline.ready[0];
+    const checked = sensors.map((sensor) => sensor.checked).filter((time) => !!time).sort().at(-1);
+    const text = headline.kind === "ready" ? [this.placeOrName(first), `${this.text("layout.by")} ${this.day(first.pickup_deadline)}`].filter(Boolean).join(" \xB7 ") : headline.kind === "exception" ? [headline.exceptions[0].source, headline.exceptions[0].latest_event].filter(Boolean).join(" \xB7 ") : headline.kind === "today" ? headline.today.map(nameOf).join(", ") : headline.kind === "moving" ? headline.next ? this.text("layout.next").replace("{day}", this.day(whenOf(headline.next))) : "" : checked ? this.checkedText(checked) : "";
+    return b2`<span class="headline-sub name" title=${text || A}>${text || "\xA0"}</span>`;
+  }
+  checkedText(checked) {
+    const duration = since(checked, this.language());
+    return duration ? this.text("layout.checked").replace("{ago}", duration) : this.text("layout.checked_now");
+  }
+  /** A package of `overview`, a bar with its name, arrow and time over its steps. */
+  bar(item, days) {
+    const when = whenOf(item);
+    const url = this.linkOf(item);
+    const name = nameOf(item);
+    return b2`<div
+            class="bar status-${item.status} ${url ? "opens" : ""}"
+            title=${name}
+            role=${url ? "link" : A}
+            tabindex=${url ? 0 : A}
+            @click=${() => this.openTracking(url)}
+            @keydown=${(event) => activate(event, () => this.openTracking(url))}
+        >
+            <div class="bar-label">
+                <ha-icon icon=${iconFor(item.status)}></ha-icon>
+                <span class="name ${this.sentClass(item)}">${name}</span>
+                ${days ? b2`<span class="when"
+                              >${when ? b2`<span class="when-long">${this.day(when)}</span><span class="when-short">${formatShortDay(when, this.dateStyle())}</span>` : A}</span
+                          >` : A}
+            </div>
+            ${this.miniSteps(item)}
+        </div>`;
+  }
+  /** A package of `compact`, with a button at its end that opens its code and QR code when it has one to collect. */
+  row(item, days, button) {
+    const url = this.linkOf(item);
+    const name = nameOf(item);
+    const label = this.text(item.pickup_qr ? "common.show_qr" : "common.show_code");
+    return b2`<div
+            class="row status-${item.status} ${url ? "opens" : ""}"
+            title=${name}
+            role=${url ? "link" : A}
+            tabindex=${url ? 0 : A}
+            @click=${() => this.openTracking(url)}
+            @keydown=${(event) => activate(event, () => this.openTracking(url))}
+        >
+            <ha-icon icon=${iconFor(item.status)}></ha-icon>
+            <span class="name ${this.sentClass(item)}">${name}</span>
+            ${this.miniSteps(item)} ${days ? b2`<span class="when">${this.day(whenOf(item))}</span>` : A}
+            ${!button ? A : this.collectable(item) ? b2`<button
+                            type="button"
+                            class="icon-button"
+                            title=${label}
+                            aria-label=${label}
+                            @click=${(event) => this.showQr(event, item)}
+                        >
+                            <ha-icon icon=${item.pickup_qr ? "mdi:qrcode" : "mdi:key-variant"}></ha-icon>
+                        </button>` : b2`<span></span>`}
+        </div>`;
+  }
+  /** The code and the QR button of a package to collect in `overview`, a QR button's place kept so the codes line up. */
+  collect(item, anyQr) {
+    if (!this.collectable(item)) {
+      return b2`<span></span>`;
+    }
+    const label = this.text("common.show_qr");
+    return b2`<span class="collect">
+            ${item.pickup_code ? this.codeField(item) : A}
+            ${item.pickup_qr ? b2`<button
+                          type="button"
+                          class="icon-button"
+                          title=${label}
+                          aria-label=${label}
+                          @click=${(event) => this.showQr(event, item)}
+                      >
+                          <ha-icon icon="mdi:qrcode"></ha-icon>
+                      </button>` : anyQr ? b2`<span class="no-qr"></span>` : A}
+        </span>`;
+  }
+  codeShown() {
+    return (this.config?.pickup_code ?? "hidden") !== "hidden";
+  }
+  /** An incoming package waiting for pickup with a code or a QR code, when the card shows them. */
+  collectable(item) {
+    return this.codeShown() && item.status === READY_FOR_PICKUP && !isOutgoing(item) && !!(item.pickup_code || item.pickup_qr);
+  }
+  /** The carrier's page, opened from the whole package outside `full`, which alone has a number to open it from. */
+  linkOf(item) {
+    return this.config?.tracking_link === "none" ? void 0 : trackingUrl(item);
+  }
+  miniSteps(item) {
+    const steps = stepsOf(item.status);
+    return b2`<div
+            class="mini-steps"
+            role="progressbar"
+            aria-label=${this.text(`statuses.${item.status}`)}
+            aria-valuenow=${steps}
+            aria-valuemin="0"
+            aria-valuemax=${STEP_COUNT}
+        >
+            ${Array.from({ length: STEP_COUNT }, (_2, step) => b2`<span class=${step < steps ? "done" : ""}></span>`)}
+        </div>`;
+  }
+  day(date) {
+    return formatDay(date, this.dateStyle());
+  }
+  placeOrName(item) {
+    return placeOf(item.pickup_point) || item.destination || item.destination_city || nameOf(item);
+  }
+  /** A text with a count, from its `_one` form for one and its `_other` form for any other number. */
+  plural(key, count) {
+    return this.text(`${key}_${count === 1 ? "one" : "other"}`).replace("{count}", String(count));
+  }
   /** The packages listed: the chosen ones in order, up to the most of each direction. */
   shown(hass, config) {
     return withinLimits(sortPackages(this.chosen(hass, config)), config.max_events, config.max_sent_events);
@@ -3602,7 +4581,7 @@ var PackageTrackerCard = class extends i4 {
   chosen(hass, config) {
     return withDirection(withStatuses(packagesOf(hass, config.entity), config.statuses), config.direction);
   }
-  shipment(item, marked) {
+  shipment(item) {
     const moving = !FINISHED.includes(item.status);
     const message = this.config?.show_latest_event_message !== false && moving && !!item.latest_event;
     const link = this.config?.tracking_link ?? "row";
@@ -3610,7 +4589,6 @@ var PackageTrackerCard = class extends i4 {
     const row = link === "row" && !!url;
     const sender = item.origin || item.origin_city;
     const outgoing = isOutgoing(item);
-    const direction = this.text(outgoing ? "direction.outgoing" : "direction.incoming");
     return b2`
             <div
                 class="pkg status-${item.status} ${row ? "clickable" : ""}"
@@ -3622,19 +4600,14 @@ var PackageTrackerCard = class extends i4 {
                     <span class="ids">
                         <span class="id">
                             <span
-                                class="number ${url && !row ? "link" : ""}"
+                                class="number ${url && !row ? "link" : ""} ${this.sentClass(item)}"
                                 title=${item.shipment_number}
                                 role=${url ? "link" : A}
                                 tabindex=${url ? 0 : A}
                                 @click=${() => !row && this.openTracking(url)}
                                 @keydown=${(event) => activate(event, () => this.openTracking(url))}
                                 >${item.shipment_number}</span
-                            >${marked ? b2`<ha-icon
-                                          class="direction"
-                                          icon=${outgoing ? "mdi:arrow-up" : "mdi:arrow-down"}
-                                          title=${direction}
-                                          aria-label=${direction}
-                                      ></ha-icon>` : A}
+                            >
                         </span>
                         ${item.source ? b2`<span class="pill source">${item.source}</span>` : A}
                     </span>
@@ -3765,16 +4738,19 @@ var PackageTrackerCard = class extends i4 {
     this.qr = void 0;
   }
   /**
-   * The QR code large enough to scan off the screen, with the code under it for a counter that types it in.
+   * The QR code large enough to scan off the screen, with the code under it for a counter that types it in, or the code
+   * alone for a package without one, which only the layouts without a code of their own open. The compartment is the
+   * door the code opens, or without a code the counter's shelf.
    * A modal dialog of the card's own, in the browser's top layer, so no card or view around it can clip it.
    * Esc, the close button and a click outside it close it.
    */
   qrDialog() {
     const item = this.qr;
-    if (!item?.pickup_qr) {
+    if (!item || !(item.pickup_qr || item.pickup_code)) {
       return A;
     }
-    const { size, path } = qrPath(item.pickup_qr);
+    const qr = item.pickup_qr ? qrPath(item.pickup_qr) : void 0;
+    const compartment = item.pickup_point?.compartment;
     const place = placeOf(item.pickup_point) || item.destination || item.destination_city;
     const deadline = AT_PICKUP_POINT.includes(item.status) ? item.pickup_deadline : void 0;
     return b2`
@@ -3797,17 +4773,20 @@ var PackageTrackerCard = class extends i4 {
                             <ha-icon icon="mdi:close"></ha-icon>
                         </button>
                     </div>
-                    <svg
-                        class="qr-code"
-                        viewBox="0 0 ${size} ${size}"
-                        shape-rendering="crispEdges"
-                        role="img"
-                        aria-label=${this.text("common.qr_code")}
-                    >
-                        <rect width=${size} height=${size} fill="#fff"></rect>
-                        <path d=${path} fill="#000"></path>
-                    </svg>
+                    ${qr ? b2`<svg
+                                  class="qr-code"
+                                  viewBox="0 0 ${qr.size} ${qr.size}"
+                                  shape-rendering="crispEdges"
+                                  role="img"
+                                  aria-label=${this.text("common.qr_code")}
+                              >
+                                  <rect width=${qr.size} height=${qr.size} fill="#fff"></rect>
+                                  <path d=${qr.path} fill="#000"></path>
+                              </svg>` : A}
                     ${item.pickup_code ? b2`<div class="qr-number">${item.pickup_code}</div>` : A}
+                    ${compartment ? b2`<div class="qr-detail">
+                                  ${this.text(item.pickup_code ? "common.compartment" : "common.shelf")} ${compartment}
+                              </div>` : A}
                     ${place ? b2`<div class="qr-detail">${place}</div>` : A}
                     ${deadline ? b2`<div class="qr-detail">${this.text("common.pickup_by")} ${formatDateTime(deadline, this.dateStyle())}</div>` : A}
                 </div>
@@ -3880,12 +4859,14 @@ var PackageTrackerCard = class extends i4 {
       lookHeader,
       lookScroll,
       fadeStyles,
+      layoutStyles,
       i`
                 /* The header stays put and the packages scroll under it, so a card held to a height never spills its text
                    outside. The card is the container its layout measures, so it follows its own width wherever it is. */
                 ha-card {
                     /* ha-card's own transition covers every property, so a change in the rows filled would animate. */
                     transition: none;
+                    --pt-sent: var(--primary-color, #03a9f4);
                     display: flex;
                     flex-direction: column;
                     box-sizing: border-box;
@@ -3915,6 +4896,21 @@ var PackageTrackerCard = class extends i4 {
                 }
 
                 /* A pill that only shows something: a count, a service, a sensor. */
+                /* Each direction's colour, on its pill in the header and on its packages' names. */
+                .pill.incoming {
+                    color: var(--primary-text-color);
+                    background: color-mix(in srgb, var(--primary-text-color) 12%, transparent);
+                }
+
+                .pill.sent {
+                    color: var(--pt-sent);
+                    background: color-mix(in srgb, var(--pt-sent) 16%, transparent);
+                }
+
+                .sent {
+                    color: var(--pt-sent);
+                }
+
                 .pill {
                     box-sizing: border-box;
                     display: inline-flex;
@@ -4082,14 +5078,6 @@ var PackageTrackerCard = class extends i4 {
                     overflow: hidden;
                     text-overflow: ellipsis;
                     white-space: nowrap;
-                }
-
-                .direction {
-                    --mdc-icon-size: 16px;
-                    flex: none;
-                    display: flex;
-                    margin-inline-start: 4px;
-                    color: var(--secondary-text-color);
                 }
 
                 .number.link {
@@ -4474,6 +5462,15 @@ __decorateClass([
 __decorateClass([
   r5()
 ], PackageTrackerCard.prototype, "shortTime", 2);
+__decorateClass([
+  r5()
+], PackageTrackerCard.prototype, "rowsFit", 2);
+__decorateClass([
+  r5()
+], PackageTrackerCard.prototype, "overviewShort", 2);
+__decorateClass([
+  r5()
+], PackageTrackerCard.prototype, "lineFit", 2);
 PackageTrackerCard = __decorateClass([
   t3("package-tracker-card")
 ], PackageTrackerCard);

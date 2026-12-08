@@ -73,7 +73,8 @@ describe("the visual editor", () => {
     it("asks for the sensors, a title, the sizes and the lines", async () => {
         const schema = form(await editor()).schema;
         expect(schema[0].name).toBe("entity");
-        expect(schema[1].name).toBe("title");
+        expect(schema[1].name).toBe("layout");
+        expect(schema[2].name).toBe("title");
         const names = schema.flatMap((entry) =>
             Array.isArray(entry.schema) ? (entry.schema as Array<{ name: string }>).map((inner) => inner.name) : [entry.name],
         );
@@ -234,5 +235,85 @@ describe("the visual editor", () => {
             { type: "custom:package-tracker-card", entity: ["sensor.posti_omaposti"] },
             { type: "custom:package-tracker-card", entity: ["sensor.posti_omaposti"], list_rows: 3 },
         ]);
+    });
+
+    it("shows only what the chosen layout reads", async () => {
+        const names = async (layout: string) => form(await editor({ layout: layout as never })).schema.map((entry) => entry.name);
+        expect(await names("line")).toEqual(["entity", "layout", "direction", "statuses"]);
+        expect(await names("overview")).toEqual([
+            "entity",
+            "layout",
+            "title",
+            "icon",
+            "direction",
+            "statuses",
+            "tracking_link",
+            "pickup_code",
+            "show_sensors",
+        ]);
+        expect(await names("compact")).toEqual([
+            "entity",
+            "layout",
+            "title",
+            "icon",
+            "direction",
+            "max_events",
+            "max_sent_events",
+            "statuses",
+            "list_rows",
+            "tracking_link",
+            "pickup_code",
+            "show_sensors",
+        ]);
+        expect(await names("full")).toContain("show_details");
+    });
+
+    it("offers a link on the shipment number only in the full layout", async () => {
+        const options = async (layout: string) => {
+            const entry = form(await editor({ layout: layout as never })).schema.find((field) => field.name === "tracking_link");
+            return (entry?.selector as { select: { options: Array<{ value: string }> } }).select.options.map((option) => option.value);
+        };
+        expect(await options("full")).toEqual(["row", "number", "none"]);
+        expect(await options("compact")).toEqual(["row", "none"]);
+    });
+
+    it("shows a number link outside the full layout as the whole package, and keeps it in the YAML", async () => {
+        const element = await editor({ layout: "compact", tracking_link: "number" });
+        expect(form(element).data.tracking_link).toBe("row");
+        const changes = changesOf(element);
+        form(element).dispatchEvent(
+            new CustomEvent("value-changed", {
+                detail: { value: { ...form(element).data, title: "Paketit" } },
+            }),
+        );
+        expect(changes[0].tracking_link).toBe("number");
+        expect(changes[0].layout).toBe("compact");
+    });
+
+    it("lets a number link be changed to the whole package in the full layout", async () => {
+        const element = await editor({ layout: "full", tracking_link: "number" });
+        const changes = changesOf(element);
+        form(element).dispatchEvent(
+            new CustomEvent("value-changed", { detail: { value: { ...form(element).data, tracking_link: "row" } } }),
+        );
+        expect(changes[0].tracking_link).toBeUndefined();
+    });
+
+    it("brings a number link back when the layout is switched to full", async () => {
+        const element = await editor({ layout: "compact", tracking_link: "number" });
+        const changes = changesOf(element);
+        form(element).dispatchEvent(new CustomEvent("value-changed", { detail: { value: { ...form(element).data, layout: "full" } } }));
+        expect(changes[0].tracking_link).toBe("number");
+    });
+
+    it("keeps the full layout out as the default", async () => {
+        const element = await editor();
+        const changes = changesOf(element);
+        form(element).dispatchEvent(
+            new CustomEvent("value-changed", {
+                detail: { value: { type: "custom:package-tracker-card", entity: ["sensor.posti_omaposti"], layout: "full" } },
+            }),
+        );
+        expect(changes[0]).toEqual({ type: "custom:package-tracker-card", entity: ["sensor.posti_omaposti"] });
     });
 });
