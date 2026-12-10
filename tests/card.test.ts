@@ -249,6 +249,23 @@ describe("when there is nothing to track", () => {
         expect(root.querySelectorAll(".sensors .sensor")).toHaveLength(2);
     });
 
+    it.each(["full", "compact"])("says in %s that nothing is on its way, and not while it lists packages", async (layout) => {
+        const empty = shadow(await card(hass({ [POSTI]: [], [MATKAHUOLTO]: [] }), { layout } as never));
+        expect(empty.querySelector(".nothing .headline-what")?.textContent?.trim()).toBe("ei paketteja matkalla");
+        // The pills under it say when the sensors checked, so it doesn't.
+        expect(empty.querySelector(".nothing .headline-sub")).toBeNull();
+        const listing = shadow(await card(hass(), { layout } as never));
+        expect(listing.querySelector(".nothing")).toBeNull();
+    });
+
+    it("says when the sensors checked under it when their pills are hidden", async () => {
+        const state = hass({ [POSTI]: [], [MATKAHUOLTO]: [] });
+        state.states[POSTI]!.attributes.last_checked = new Date().toISOString();
+        const root = shadow(await card(state, { show_sensors: false }));
+        expect(root.querySelector(".sensors")).toBeNull();
+        expect(root.querySelector(".nothing .headline-sub")?.textContent?.trim()).toBe("Tarkistettu juuri nyt");
+    });
+
     const NOW = Date.parse("2026-09-16T09:00:00Z");
 
     function sensor(id: string, state: string, attributes: Record<string, unknown>): HomeAssistant["states"][string] {
