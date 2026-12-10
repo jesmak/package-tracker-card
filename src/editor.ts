@@ -1,13 +1,14 @@
 /**
- * The card's visual editor, one column: the tracking sensors, the layout, the header, which packages and how many of them
- * are listed, how tall the list grows, what clicking does, and which lines a package shows. A part's own settings come
- * right under it, and a setting that does nothing with the others, or in the layout chosen, is hidden.
+ * The card's visual editor, one column: the layout, the header, the tracking sensors, which packages and how many of them
+ * are listed, which lines a package shows, how tall the list grows, and what clicking does. A setting that does nothing
+ * with the others, or in the layout chosen, is hidden.
  */
 import { LitElement, html, nothing } from "lit";
 import type { TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 
 import { DEFAULT_LIST_ROWS, STATUSES } from "./const";
+import { dropdown, helperOf, layoutField, listRowsField, shownField } from "./editor-parts";
 import type { HomeAssistant } from "./hass";
 import { LAYOUTS } from "./layouts";
 import { heightStyle } from "./list-size";
@@ -51,12 +52,29 @@ export function trackingEntities(hass: HomeAssistant): string[] {
         .sort();
 }
 
-function dropdown(name: string, values: string[], text: (key: string) => string): Record<string, unknown> {
-    return {
-        name,
-        required: true,
-        selector: { select: { mode: "dropdown", options: values.map((value) => ({ value, label: text(`editor.${name}_${value}`) })) } },
-    };
+/**
+ * The parts of a package in `full` that can be shown or left out, in the order the card shows them. The configuration
+ * keeps a `show_*` switch for each, and the editor ticks them in one list.
+ */
+export const PARTS = [
+    "show_progress",
+    "show_latest_event",
+    "show_details",
+    "show_latest_event_message",
+    "show_latest_event_location",
+    "show_origin",
+    "show_destination",
+    "show_pickup",
+] as const;
+
+/** The parts the configuration shows, each by its switch or, left out, its default. */
+export function shownParts(config: PackageTrackerCardConfig): string[] {
+    return PARTS.filter((part) => (DEFAULTS[part] ? config[part] !== false : config[part] === true));
+}
+
+/** The switches of the parts ticked and left unticked. */
+export function partSwitches(shown: readonly string[]): Record<string, boolean> {
+    return Object.fromEntries(PARTS.map((part) => [part, shown.includes(part)]));
 }
 
 const toggle = (name: string) => ({ name, selector: { boolean: {} } });
@@ -75,18 +93,18 @@ function schema(hass: HomeAssistant, config: PackageTrackerCardConfig, text: (ke
     const held = heightStyle(config, "grid") !== "";
     const number = (name: string) => ({ name, selector: { number: { min: 1, max: 50, step: 1, mode: "box" } } });
     return [
-        {
-            name: "entity",
-            required: true,
-            selector: { entity: { multiple: true, include_entities: trackingEntities(hass) } },
-        },
-        dropdown("layout", LAYOUTS, text),
+        layoutField(LAYOUTS, text),
         ...(headed
             ? [
                   { name: "title", selector: { text: {} } },
                   { name: "icon", selector: { icon: {} } },
               ]
             : []),
+        {
+            name: "entity",
+            required: true,
+            selector: { entity: { multiple: true, include_entities: trackingEntities(hass) } },
+        },
         dropdown("direction", ["all", "incoming", "outgoing"], text),
         ...(listed && direction !== "outgoing" ? [number("max_events")] : []),
         ...(listed && direction !== "incoming" ? [number("max_sent_events")] : []),
@@ -100,23 +118,13 @@ function schema(hass: HomeAssistant, config: PackageTrackerCardConfig, text: (ke
                 },
             },
         },
-        ...(listed && !held ? [{ name: "list_rows", selector: { number: { min: 1, max: 20, step: 1, mode: "box" } } }] : []),
+        ...(full ? [shownField(PARTS, (part) => text(`editor.${part}`))] : []),
+        ...(headed ? [dropdown("pickup_code", ["hidden", "always", "toggle"], text)] : []),
+        ...(full && !held ? [toggle("wrap_text")] : []),
+        ...(headed ? [toggle("show_sensors")] : []),
+        ...(listed ? listRowsField(held) : []),
         // Only `full` has a number to open the page from, and `line` opens nothing.
         ...(headed ? [dropdown("tracking_link", full ? ["row", "number", "none"] : ["row", "none"], text)] : []),
-        ...(full
-            ? [
-                  toggle("show_progress"),
-                  toggle("show_latest_event"),
-                  toggle("show_latest_event_message"),
-                  toggle("show_latest_event_location"),
-                  toggle("show_origin"),
-                  toggle("show_destination"),
-                  toggle("show_pickup"),
-              ]
-            : []),
-        ...(headed ? [dropdown("pickup_code", ["hidden", "always", "toggle"], text)] : []),
-        ...(full ? [toggle("show_details"), ...(held ? [] : [toggle("wrap_text")])] : []),
-        ...(headed ? [toggle("show_sensors")] : []),
     ];
 }
 
@@ -142,7 +150,7 @@ export class PackageTrackerCardEditor extends LitElement {
         return html`
             <ha-form
                 .hass=${this.hass}
-                .data=${{ ...DEFAULTS, list_rows: DEFAULT_LIST_ROWS, ...this.config, entity, statuses, ...link }}
+                .data=${{ ...DEFAULTS, list_rows: DEFAULT_LIST_ROWS, ...this.config, entity, statuses, shown: shownParts(this.config), ...link }}
                 .schema=${schema(this.hass, this.config, (key) => this.text(key))}
                 .computeLabel=${(entry: SchemaEntry) => this.text(`editor.${entry.name}`)}
                 .computeHelper=${(entry: SchemaEntry) => this.helper(entry.name)}
@@ -152,7 +160,8 @@ export class PackageTrackerCardEditor extends LitElement {
     }
 
     private valueChanged(event: CustomEvent<{ value: PackageTrackerCardConfig }>): void {
-        const config: PackageTrackerCardConfig = { ...event.detail.value };
+        const { shown, ...value } = event.detail.value as PackageTrackerCardConfig & { shown?: string[] };
+        const config: PackageTrackerCardConfig = { ...value, ...(shown ? partSwitches(shown) : {}) };
 
         // The form shows a `number` left in the YAML as `row` outside `full`, so it is kept for `full` when unchanged there,
         // and back in `full` when the layout is switched to it.
@@ -194,9 +203,7 @@ export class PackageTrackerCardEditor extends LitElement {
     }
 
     private helper(name: string): string | undefined {
-        const key = `editor.${name}_helper`;
-        const helper = translate(this.language(), key);
-        return helper === key ? undefined : helper;
+        return helperOf((key) => this.text(key), name);
     }
 
     private language(): string {

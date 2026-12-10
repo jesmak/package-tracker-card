@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { trackingEntities } from "../src/editor";
+import { PARTS, partSwitches, shownParts, trackingEntities } from "../src/editor";
 import type { PackageTrackerCardEditor } from "../src/editor";
 import type { HomeAssistant } from "../src/hass";
 import type { PackageTrackerCardConfig } from "../src/types";
@@ -70,14 +70,11 @@ describe("the visual editor", () => {
         expect(trackingEntities(hass)).toEqual(["sensor.matkahuolto_account", "sensor.posti_omaposti"]);
     });
 
-    it("asks for the sensors, a title, the sizes and the lines", async () => {
+    it("asks for the layout, a title, the sensors, the sizes and the lines", async () => {
         const schema = form(await editor()).schema;
-        expect(schema[0].name).toBe("entity");
-        expect(schema[1].name).toBe("layout");
-        expect(schema[2].name).toBe("title");
-        const names = schema.flatMap((entry) =>
-            Array.isArray(entry.schema) ? (entry.schema as Array<{ name: string }>).map((inner) => inner.name) : [entry.name],
-        );
+        expect(schema.slice(0, 4).map((entry) => entry.name)).toEqual(["layout", "title", "icon", "entity"]);
+        // The list of parts stands for their switches.
+        const names = schema.flatMap((entry) => (entry.name === "shown" ? [...PARTS] : [entry.name as string]));
         // The rows, the height and the scrollbar are set in YAML only, for a dashboard fitted by hand.
         expect(names).not.toContain("rows");
         expect(names).not.toContain("height");
@@ -239,33 +236,48 @@ describe("the visual editor", () => {
 
     it("shows only what the chosen layout reads", async () => {
         const names = async (layout: string) => form(await editor({ layout: layout as never })).schema.map((entry) => entry.name);
-        expect(await names("line")).toEqual(["entity", "layout", "direction", "statuses"]);
+        expect(await names("line")).toEqual(["layout", "entity", "direction", "statuses"]);
         expect(await names("overview")).toEqual([
-            "entity",
             "layout",
             "title",
             "icon",
+            "entity",
             "direction",
             "statuses",
-            "tracking_link",
             "pickup_code",
             "show_sensors",
+            "tracking_link",
         ]);
         expect(await names("compact")).toEqual([
-            "entity",
             "layout",
             "title",
             "icon",
+            "entity",
             "direction",
             "max_events",
             "max_sent_events",
             "statuses",
-            "list_rows",
-            "tracking_link",
             "pickup_code",
             "show_sensors",
+            "list_rows",
+            "tracking_link",
         ]);
-        expect(await names("full")).toContain("show_details");
+        expect(await names("full")).toEqual([
+            "layout",
+            "title",
+            "icon",
+            "entity",
+            "direction",
+            "max_events",
+            "max_sent_events",
+            "statuses",
+            "shown",
+            "pickup_code",
+            "wrap_text",
+            "show_sensors",
+            "list_rows",
+            "tracking_link",
+        ]);
     });
 
     it("offers a link on the shipment number only in the full layout", async () => {
@@ -315,5 +327,89 @@ describe("the visual editor", () => {
             }),
         );
         expect(changes[0]).toEqual({ type: "custom:package-tracker-card", entity: ["sensor.posti_omaposti"] });
+    });
+
+    it.each<[string, Partial<PackageTrackerCardConfig>, string[]]>([
+        [
+            "the defaults",
+            {},
+            [
+                "show_progress",
+                "show_latest_event",
+                "show_latest_event_message",
+                "show_latest_event_location",
+                "show_origin",
+                "show_destination",
+                "show_pickup",
+            ],
+        ],
+        [
+            "switches of their own",
+            { show_progress: false, show_details: true },
+            [
+                "show_latest_event",
+                "show_details",
+                "show_latest_event_message",
+                "show_latest_event_location",
+                "show_origin",
+                "show_destination",
+                "show_pickup",
+            ],
+        ],
+        [
+            "every part hidden",
+            {
+                show_progress: false,
+                show_latest_event: false,
+                show_latest_event_message: false,
+                show_latest_event_location: false,
+                show_origin: false,
+                show_destination: false,
+                show_pickup: false,
+            },
+            [],
+        ],
+    ])("ticks the parts shown with %s, and turns the ticks back into the same switches", (_name, config, ticked) => {
+        const full = { type: "custom:package-tracker-card", entity: [], ...config } as PackageTrackerCardConfig;
+        expect(shownParts(full)).toEqual(ticked);
+        const switches = partSwitches(ticked);
+        expect(Object.keys(switches)).toEqual([...PARTS]);
+        expect(shownParts({ ...full, ...switches })).toEqual(ticked);
+    });
+
+    it("saves the parts ticked as their switches, leaving the defaults out", async () => {
+        const element = await editor();
+        const changes = changesOf(element);
+        form(element).dispatchEvent(
+            new CustomEvent("value-changed", {
+                detail: {
+                    value: {
+                        ...form(element).data,
+                        shown: [
+                            "show_latest_event",
+                            "show_details",
+                            "show_latest_event_message",
+                            "show_latest_event_location",
+                            "show_origin",
+                            "show_destination",
+                            "show_pickup",
+                        ],
+                    },
+                },
+            }),
+        );
+        expect(changes[0]).toEqual({
+            type: "custom:package-tracker-card",
+            entity: ["sensor.posti_omaposti"],
+            show_progress: false,
+            show_details: true,
+        });
+    });
+
+    // The card draws the latest event's message and place whether its status and time are shown or not.
+    it("ticks the latest event's message and place apart from its status and time", () => {
+        expect(shownParts({ type: "custom:package-tracker-card", entity: [], show_latest_event: false })).toEqual(
+            PARTS.filter((part) => part !== "show_latest_event" && part !== "show_details"),
+        );
     });
 });
