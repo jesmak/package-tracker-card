@@ -4333,7 +4333,7 @@ var PackageTrackerCard = class extends i4 {
     return b2`
             <ha-card class=${classes} style=${this.cardStyle()}>
                 ${this.header(this.chosen(this.hass, this.config))}
-                ${named.length ? b2`<div class="sensors">${named.map((sensor) => this.chip(sensor))}</div>` : A}
+                ${named.length ? b2`<div class="sensors ${packages.length ? "" : "alone"}">${named.map((sensor) => this.chip(sensor))}</div>` : A}
                 ${packages.length ? b2`<div class="list look-scroll">
                               ${c4(
       packages,
@@ -4482,7 +4482,7 @@ var PackageTrackerCard = class extends i4 {
     return b2`
             <ha-card class="${classes} compact" style="${this.cardStyle()}; --pt-columns: ${columns}">
                 ${this.header(chosen)}
-                ${named.length ? b2`<div class="sensors">${named.map((sensor) => this.chip(sensor))}</div>` : A}
+                ${named.length ? b2`<div class="sensors ${chosen.length ? "" : "alone"}">${named.map((sensor) => this.chip(sensor))}</div>` : A}
                 ${shown.length ? b2`<div class="list look-scroll rows">
                               ${c4(
       shown,
@@ -5050,6 +5050,12 @@ var PackageTrackerCard = class extends i4 {
                     flex-wrap: wrap;
                     gap: 6px;
                     margin-top: 8px;
+                }
+
+                /* With nothing to list, the sensors stand a little further from the title they would otherwise share the
+                   card's top with. */
+                .sensors.alone {
+                    margin-top: 12px;
                 }
 
                 .message {
