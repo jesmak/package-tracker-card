@@ -736,6 +736,32 @@ var STEPS = {
 };
 var STEP_COUNT = 6;
 
+// src/editor-parts.ts
+function helperOf(text, name) {
+  const key = `editor.${name}_helper`;
+  const helper = text(key);
+  return helper === key ? void 0 : helper;
+}
+function dropdown(name, values, text) {
+  return {
+    name,
+    required: true,
+    selector: { select: { mode: "dropdown", options: values.map((value) => ({ value, label: text(`editor.${name}_${value}`) })) } }
+  };
+}
+function layoutField(layouts, text) {
+  return dropdown("layout", layouts, text);
+}
+function listRowsField(held) {
+  return held ? [] : [{ name: "list_rows", selector: { number: { min: 1, max: 20, step: 1, mode: "box" } } }];
+}
+function shownField(offered, label) {
+  return {
+    name: "shown",
+    selector: { select: { multiple: true, mode: "list", options: offered.map((value) => ({ value, label: label(value) })) } }
+  };
+}
+
 // src/layouts.ts
 var LAYOUTS = ["full", "overview", "compact", "line"];
 var OVERVIEW_MIN_ROWS = 3;
@@ -1222,7 +1248,7 @@ var en_default = {
     layout_compact: "Compact",
     layout_line: "Line",
     title: "Title",
-    title_helper: "If you want no title at all, set it to a space.",
+    title_helper: "Left empty, the title shown is Packages. If a space is set as its content, the title is hidden.",
     icon: "Icon",
     statuses: "Statuses to show",
     statuses_helper: "Only packages with one of these statuses are listed. With none chosen, all of them are.",
@@ -1234,18 +1260,16 @@ var en_default = {
     max_events: "Most incoming packages to show",
     max_sent_events: "Most sent packages to show",
     list_rows: "Greatest height of the list, in rows",
-    list_rows_helper: "The rows are those of a sections view. Meant for a card whose height adjusts by itself. With this you can limit how tall the card gets.",
+    list_rows_helper: "Rows mean the rows of a sections view. A list longer than this scrolls.",
+    shown: "Details shown",
     show_progress: "Progress bar",
     show_latest_event: "Status and time",
     show_latest_event_message: "Latest event",
     show_latest_event_location: "Latest location",
     show_origin: "Sender",
     show_destination: "Destination",
-    show_destination_helper: "Where the package is going. The pickup point when the carrier names one.",
     show_pickup: "Pickup time",
-    show_pickup_helper: "Adds the pickup deadline to that row, or the estimated delivery while the package is still on its way.",
     show_details: "Weight and parcels",
-    show_details_helper: "The package's weight and how many parcels it has.",
     show_sensors: "Show the package sensors' status when there's nothing to list",
     show_sensors_helper: "Each package sensor, and when it last checked for packages. A sensor that doesn't answer is always shown as a warning, whether there are packages or not.",
     wrap_text: "Wrap long texts",
@@ -1335,7 +1359,7 @@ var fi_default = {
     layout_compact: "Tiivis",
     layout_line: "Rivi",
     title: "Otsikko",
-    title_helper: "Jos et halua otsikkoa ollenkaan, laita sis\xE4ll\xF6ksi v\xE4lily\xF6nti.",
+    title_helper: "Tyhj\xE4ksi j\xE4tettyn\xE4 otsikkona n\xE4ytet\xE4\xE4n Paketit. Jos sis\xE4ll\xF6ksi asetetaan v\xE4lily\xF6nti, otsikko piilotetaan.",
     icon: "Kuvake",
     statuses: "N\xE4ytett\xE4v\xE4t tilat",
     statuses_helper: "Listalla n\xE4ytet\xE4\xE4n vain paketit, joilla on jokin n\xE4ist\xE4 tiloista. Jos mit\xE4\xE4n ei ole valittu, n\xE4ytet\xE4\xE4n kaikki.",
@@ -1347,18 +1371,16 @@ var fi_default = {
     max_events: "Saapuvia paketteja enint\xE4\xE4n",
     max_sent_events: "L\xE4hetettyj\xE4 paketteja enint\xE4\xE4n",
     list_rows: "Listan suurin korkeus rivein\xE4",
-    list_rows_helper: "Riveill\xE4 tarkoitetaan osiot-n\xE4kym\xE4n rivik\xE4sitett\xE4. Tarkoitettu k\xE4ytett\xE4v\xE4ksi, kun kortin korkeus s\xE4\xE4tyy automaattisesti. T\xE4ll\xE4 asetuksella voit rajoittaa kortin enimm\xE4iskorkeutta.",
+    list_rows_helper: "Riveill\xE4 tarkoitetaan osiot-n\xE4kym\xE4n rivej\xE4. T\xE4t\xE4 pidempi lista vierii.",
+    shown: "N\xE4ytett\xE4v\xE4t tiedot",
     show_progress: "Edistymispalkki",
     show_latest_event: "Tila ja aika",
     show_latest_event_message: "Viimeisin tapahtuma",
     show_latest_event_location: "Viimeisin sijainti",
     show_origin: "L\xE4hett\xE4j\xE4",
     show_destination: "M\xE4\xE4r\xE4np\xE4\xE4",
-    show_destination_helper: "Minne paketti on menossa. Noutopaikka, jos kuljetusyhti\xF6 kertoo sen.",
     show_pickup: "Noutoaika",
-    show_pickup_helper: "Lis\xE4\xE4 samalle riville noudon m\xE4\xE4r\xE4ajan, tai arvioidun toimituksen kun paketti on viel\xE4 matkalla.",
     show_details: "Paino ja kollit",
-    show_details_helper: "Paketin paino ja kollien m\xE4\xE4r\xE4.",
     show_sensors: "N\xE4yt\xE4 pakettianturien tila, kun paketteja ei ole",
     show_sensors_helper: "Jokainen pakettianturi, ja milloin se viimeksi tarkisti paketit. Anturi, joka ei vastaa, n\xE4ytet\xE4\xE4n varoituksena aina, oli paketteja tai ei.",
     wrap_text: "Rivit\xE4 pitk\xE4t tekstit",
@@ -1458,12 +1480,21 @@ function withTitle(config) {
 function trackingEntities(hass) {
   return Object.keys(hass.states).filter((id) => Array.isArray(hass.states[id]?.attributes?.packages)).sort();
 }
-function dropdown(name, values, text) {
-  return {
-    name,
-    required: true,
-    selector: { select: { mode: "dropdown", options: values.map((value) => ({ value, label: text(`editor.${name}_${value}`) })) } }
-  };
+var PARTS = [
+  "show_progress",
+  "show_latest_event",
+  "show_details",
+  "show_latest_event_message",
+  "show_latest_event_location",
+  "show_origin",
+  "show_destination",
+  "show_pickup"
+];
+function shownParts(config) {
+  return PARTS.filter((part) => DEFAULTS[part] ? config[part] !== false : config[part] === true);
+}
+function partSwitches(shown) {
+  return Object.fromEntries(PARTS.map((part) => [part, shown.includes(part)]));
 }
 var toggle = (name) => ({ name, selector: { boolean: {} } });
 function schema(hass, config, text) {
@@ -1475,16 +1506,16 @@ function schema(hass, config, text) {
   const held = heightStyle(config, "grid") !== "";
   const number = (name) => ({ name, selector: { number: { min: 1, max: 50, step: 1, mode: "box" } } });
   return [
+    layoutField(LAYOUTS, text),
+    ...headed ? [
+      { name: "title", selector: { text: {} } },
+      { name: "icon", selector: { icon: {} } }
+    ] : [],
     {
       name: "entity",
       required: true,
       selector: { entity: { multiple: true, include_entities: trackingEntities(hass) } }
     },
-    dropdown("layout", LAYOUTS, text),
-    ...headed ? [
-      { name: "title", selector: { text: {} } },
-      { name: "icon", selector: { icon: {} } }
-    ] : [],
     dropdown("direction", ["all", "incoming", "outgoing"], text),
     ...listed && direction !== "outgoing" ? [number("max_events")] : [],
     ...listed && direction !== "incoming" ? [number("max_sent_events")] : [],
@@ -1498,21 +1529,13 @@ function schema(hass, config, text) {
         }
       }
     },
-    ...listed && !held ? [{ name: "list_rows", selector: { number: { min: 1, max: 20, step: 1, mode: "box" } } }] : [],
-    // Only `full` has a number to open the page from, and `line` opens nothing.
-    ...headed ? [dropdown("tracking_link", full ? ["row", "number", "none"] : ["row", "none"], text)] : [],
-    ...full ? [
-      toggle("show_progress"),
-      toggle("show_latest_event"),
-      toggle("show_latest_event_message"),
-      toggle("show_latest_event_location"),
-      toggle("show_origin"),
-      toggle("show_destination"),
-      toggle("show_pickup")
-    ] : [],
+    ...full ? [shownField(PARTS, (part) => text(`editor.${part}`))] : [],
     ...headed ? [dropdown("pickup_code", ["hidden", "always", "toggle"], text)] : [],
-    ...full ? [toggle("show_details"), ...held ? [] : [toggle("wrap_text")]] : [],
-    ...headed ? [toggle("show_sensors")] : []
+    ...full && !held ? [toggle("wrap_text")] : [],
+    ...headed ? [toggle("show_sensors")] : [],
+    ...listed ? listRowsField(held) : [],
+    // Only `full` has a number to open the page from, and `line` opens nothing.
+    ...headed ? [dropdown("tracking_link", full ? ["row", "number", "none"] : ["row", "none"], text)] : []
   ];
 }
 var PackageTrackerCardEditor = class extends i4 {
@@ -1533,7 +1556,7 @@ var PackageTrackerCardEditor = class extends i4 {
     return b2`
             <ha-form
                 .hass=${this.hass}
-                .data=${{ ...DEFAULTS, list_rows: DEFAULT_LIST_ROWS, ...this.config, entity, statuses, ...link }}
+                .data=${{ ...DEFAULTS, list_rows: DEFAULT_LIST_ROWS, ...this.config, entity, statuses, shown: shownParts(this.config), ...link }}
                 .schema=${schema(this.hass, this.config, (key) => this.text(key))}
                 .computeLabel=${(entry) => this.text(`editor.${entry.name}`)}
                 .computeHelper=${(entry) => this.helper(entry.name)}
@@ -1542,7 +1565,8 @@ var PackageTrackerCardEditor = class extends i4 {
         `;
   }
   valueChanged(event) {
-    const config = { ...event.detail.value };
+    const { shown, ...value } = event.detail.value;
+    const config = { ...value, ...shown ? partSwitches(shown) : {} };
     if (this.config.tracking_link === "number" && config.tracking_link === "row" && (this.config.layout ?? "full") !== "full") {
       config.tracking_link = "number";
     }
@@ -1557,13 +1581,13 @@ var PackageTrackerCardEditor = class extends i4 {
       delete config.list_rows;
     }
     for (const key of ["max_events", "max_sent_events", "list_rows", "title", "icon"]) {
-      const value = config[key];
-      if (value === void 0 || value === null || String(value) === "") {
+      const value2 = config[key];
+      if (value2 === void 0 || value2 === null || String(value2) === "") {
         delete config[key];
       }
     }
-    for (const [key, value] of Object.entries(DEFAULTS)) {
-      if (config[key] === value) {
+    for (const [key, value2] of Object.entries(DEFAULTS)) {
+      if (config[key] === value2) {
         delete config[key];
       }
     }
@@ -1573,9 +1597,7 @@ var PackageTrackerCardEditor = class extends i4 {
     return translate(this.language(), key);
   }
   helper(name) {
-    const key = `editor.${name}_helper`;
-    const helper = translate(this.language(), key);
-    return helper === key ? void 0 : helper;
+    return helperOf((key) => this.text(key), name);
   }
   language() {
     return this.hass?.locale?.language ?? this.hass?.language ?? browserLanguage();
@@ -1896,8 +1918,13 @@ var lookLine = /* @__PURE__ */ (() => i`
         margin-inline-end: 0;
     }
 
+    /* Hidden but still laid out, out of the flow at the row's end, so measureLine() can read the room it needs. */
     .look-line-iconic .look-line-label {
-        display: none;
+        position: absolute;
+        inset-inline-end: 0;
+        visibility: hidden;
+        white-space: nowrap;
+        pointer-events: none;
     }
 `)();
 function lineRest(parts, fit) {
@@ -1930,19 +1957,19 @@ function lineRest(parts, fit) {
     </span>`;
 }
 var SLACK_PX = 0.01;
+var LABEL_ROOM_PX = 24;
 function measureLine(root, drawn) {
   const cut = (part) => !!part && part.scrollWidth > part.clientWidth + SLACK_PX;
   const empty = (part) => !part || !part.textContent?.trim() && !part.childElementCount;
   const main = root.querySelector(".look-line-main");
   const text = root.querySelector(".look-line-label");
-  let label = drawn.label;
+  let label = true;
   if (text && main) {
-    if (label) {
-      text.dataset.width = String(text.offsetWidth);
+    if (drawn.label) {
       label = !cut(main);
     } else {
       const free = root.querySelector(".look-line-rest")?.clientWidth ?? 0;
-      label = !cut(main) && free >= Number(text.dataset.width ?? Infinity);
+      label = !cut(main) && free >= text.offsetWidth + LABEL_ROOM_PX;
     }
   }
   const long = root.querySelector(".look-rest-long");

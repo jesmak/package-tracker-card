@@ -269,8 +269,13 @@ export const lookLine = /* @__PURE__ */ (() => css`
         margin-inline-end: 0;
     }
 
+    /* Hidden but still laid out, out of the flow at the row's end, so measureLine() can read the room it needs. */
     .look-line-iconic .look-line-label {
-        display: none;
+        position: absolute;
+        inset-inline-end: 0;
+        visibility: hidden;
+        white-space: nowrap;
+        pointer-events: none;
     }
 `)();
 
@@ -333,6 +338,12 @@ export function lineRest(parts: LinePart[], fit: LineFit): TemplateResult {
 
 /** Room for a measure read in fractions of a pixel, smaller than the 1/64 px a browser lays out in. */
 const SLACK_PX = 0.01;
+/**
+ * The room a dropped label needs beyond its own text before it comes back: what the button's padding, icon and gap add
+ * over its icon alone, with some to spare. Without it, a label that came back would cut the main text and drop again,
+ * on and off.
+ */
+const LABEL_ROOM_PX = 24;
 
 /**
  * How a line fits, measured after a render with `drawn`, what that render showed: the button keeps its text while the
@@ -344,15 +355,15 @@ export function measureLine(root: ParentNode, drawn: LineFit): LineFit {
     const empty = (part: HTMLElement | null) => !part || (!part.textContent?.trim() && !part.childElementCount);
     const main = root.querySelector<HTMLElement>(".look-line-main");
     const text = root.querySelector<HTMLElement>(".look-line-label");
-    let label = drawn.label;
+    // Without a button the next one starts with its text, and is measured once drawn.
+    let label = true;
     if (text && main) {
-        if (label) {
-            text.dataset.width = String(text.offsetWidth);
+        if (drawn.label) {
             label = !cut(main);
         } else {
             // The rest takes what the main text and the button leave, so its width is the room the text would have.
             const free = root.querySelector<HTMLElement>(".look-line-rest")?.clientWidth ?? 0;
-            label = !cut(main) && free >= Number(text.dataset.width ?? Infinity);
+            label = !cut(main) && free >= text.offsetWidth + LABEL_ROOM_PX;
         }
     }
     const long = root.querySelector<HTMLElement>(".look-rest-long");
