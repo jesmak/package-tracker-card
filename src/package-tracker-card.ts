@@ -587,7 +587,7 @@ export class PackageTrackerCard extends LitElement {
         return html`
             <ha-card class=${classes} style=${this.cardStyle()}>
                 ${this.header(this.chosen(this.hass, this.config))}
-                ${named.length ? html`<div class="sensors">${named.map((sensor) => this.chip(sensor))}</div>` : nothing}
+                ${named.length ? html`<div class="sensors ${packages.length ? "" : "alone"}">${named.map((sensor) => this.chip(sensor))}</div>` : nothing}
                 ${
                     packages.length
                         ? html`<div class="list look-scroll">
@@ -779,7 +779,7 @@ export class PackageTrackerCard extends LitElement {
         return html`
             <ha-card class="${classes} compact" style="${this.cardStyle()}; --pt-columns: ${columns}">
                 ${this.header(chosen)}
-                ${named.length ? html`<div class="sensors">${named.map((sensor) => this.chip(sensor))}</div>` : nothing}
+                ${named.length ? html`<div class="sensors ${chosen.length ? "" : "alone"}">${named.map((sensor) => this.chip(sensor))}</div>` : nothing}
                 ${
                     shown.length
                         ? html`<div class="list look-scroll rows">
@@ -1479,6 +1479,12 @@ export class PackageTrackerCard extends LitElement {
                     flex-wrap: wrap;
                     gap: 6px;
                     margin-top: 8px;
+                }
+
+                /* With nothing to list, the sensors stand a little further from the title they would otherwise share the
+                   card's top with. */
+                .sensors.alone {
+                    margin-top: 12px;
                 }
 
                 .message {
