@@ -586,7 +586,7 @@ export class PackageTrackerCard extends LitElement {
 
         return html`
             <ha-card class=${classes} style=${this.cardStyle()}>
-                ${this.header(this.chosen(this.hass, this.config))}
+                ${this.header(this.chosen(this.hass, this.config))} ${packages.length ? nothing : this.nothingMoving(named.length === 0)}
                 ${named.length ? html`<div class="sensors ${packages.length ? "" : "alone"}">${named.map((sensor) => this.chip(sensor))}</div>` : nothing}
                 ${
                     packages.length
@@ -728,8 +728,12 @@ export class PackageTrackerCard extends LitElement {
             <ha-card class="${classes} overview ${this.overviewShort ? "short" : ""}" style=${style}>
                 ${this.header(chosen, headline.kind === "ready" ? sensors.filter((sensor) => !sensor.available) : [])}
                 <div class="headline tone-${headline.kind} ${listed.length ? "listed" : ""}">
-                    ${headline.count ? html`<span class="headline-count">${headline.count}</span>` : nothing}
-                    <span class="headline-text ${headline.count ? "" : "alone"}">
+                    ${
+                        headline.count
+                            ? html`<span class="headline-count">${headline.count}</span>`
+                            : html`<span class="nothing-icon"><ha-icon icon=${HEADLINE_ICONS.none}></ha-icon></span>`
+                    }
+                    <span class="headline-text">
                         <span class="headline-what name">${this.headlineWhat(headline)}</span>
                         ${listed.length || named.length ? nothing : this.headlineSub(headline)}
                     </span>
@@ -778,7 +782,7 @@ export class PackageTrackerCard extends LitElement {
         const columns = ["18px minmax(0, 1fr) 58px", days ? "var(--pt-when, auto)" : "", button ? "28px" : ""].filter(Boolean).join(" ");
         return html`
             <ha-card class="${classes} compact" style="${this.cardStyle()}; --pt-columns: ${columns}">
-                ${this.header(chosen)}
+                ${this.header(chosen)} ${chosen.length ? nothing : this.nothingMoving(named.length === 0)}
                 ${named.length ? html`<div class="sensors ${chosen.length ? "" : "alone"}">${named.map((sensor) => this.chip(sensor))}</div>` : nothing}
                 ${
                     shown.length
@@ -845,6 +849,21 @@ export class PackageTrackerCard extends LitElement {
 
     private headlineWhat(headline: Headline): string {
         return headline.kind === "none" ? this.text("layout.none") : this.plural(`layout.${headline.kind}`, headline.count);
+    }
+
+    /**
+     * What `full` and `compact` show with nothing to list: the same as `overview` says then, with when the sensors last
+     * checked under it unless their pills follow and say so.
+     */
+    private nothingMoving(sub: boolean): TemplateResult {
+        const headline = headlineOf([]);
+        return html`<div class="nothing">
+            <span class="nothing-icon"><ha-icon icon=${HEADLINE_ICONS.none}></ha-icon></span>
+            <span class="headline-text">
+                <span class="headline-what name">${this.headlineWhat(headline)}</span>
+                ${sub ? this.headlineSub(headline) : nothing}
+            </span>
+        </div>`;
     }
 
     /**

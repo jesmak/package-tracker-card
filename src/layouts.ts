@@ -185,9 +185,57 @@ export const layoutStyles = /* @__PURE__ */ (() => css`
         min-width: 0;
     }
 
-    /* With no count the text starts at the card's edge, where the title does. */
-    .headline-text.alone {
-        grid-column: 1 / 3;
+    /* With nothing on its way, a disc stands in the count's place, and the text is the card's own colour beside it. */
+    .nothing-icon {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        line-height: 0;
+        width: 32px;
+        height: 32px;
+        border-radius: 50%;
+        background: color-mix(in srgb, var(--secondary-text-color) 12%, transparent);
+        color: var(--secondary-text-color);
+        --mdc-icon-size: 20px;
+    }
+
+    .nothing-icon ha-icon {
+        display: flex;
+    }
+
+    .tone-none .headline-what,
+    .nothing .headline-what {
+        color: var(--primary-text-color);
+    }
+
+    /* It stands in a faint box with a dashed edge, so it reads as the place of the packages rather than a stray line. The
+       box is 48 px, which leaves full at 400 px and wider three rows with two lines of pills under it. */
+    .nothing,
+    .overview .headline.tone-none {
+        padding: 7px 12px;
+        border-radius: 12px;
+        background: color-mix(in srgb, var(--primary-text-color) 4%, transparent);
+        border: 1px dashed color-mix(in srgb, var(--secondary-text-color) 35%, transparent);
+    }
+
+    /* full and compact say it under the title, where their list would start. */
+    .nothing {
+        flex: none;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin-top: 16px;
+    }
+
+    /* overview's rows are counted, so the pills under its box keep 12 px, as in full, rather than the bars' gap. Its fewest
+       rows still have room for the box, 16 px under the title. */
+    .overview .headline.tone-none {
+        margin-top: calc(16px + var(--pt-spread, 0px));
+        margin-bottom: -6px;
+    }
+
+    .narrow.overview .headline.tone-none {
+        margin-bottom: -10px;
     }
 
     /* The headline's texts are written to follow a count, so where one starts a line its first letter is a capital. */

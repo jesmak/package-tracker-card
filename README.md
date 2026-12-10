@@ -124,12 +124,14 @@ incoming.
 A package you sent names its recipient where a received one names its sender. It never shows a pickup code or a QR
 code, whatever `pickup_code` says, since those are the recipient's.
 
-With nothing to list, the header's counts are 0 and the card shows each of its sensors as a pill, with how long ago it
-last checked for packages, so an empty card can be told apart from one whose integration has stopped working. A pill
+With nothing to list, the header's counts are 0, the card says **no packages on the way** in a box where its packages
+would be, and under it shows each of its sensors as a pill, with how long ago it last checked for packages, so an empty
+card can be told apart from one whose integration has stopped working. A pill
 names the carrier its device gives as manufacturer, and the sensor's full name when the device has been renamed or
 another sensor has the same carrier. Hovering over a pill shows the full name and time. A sensor that is unavailable
 gets a pill marked **not available** in the warning colour, and is shown above the packages of the others when they
-have some. With `show_sensors` off, an empty card shows only a sensor that isn't available.
+have some. With `show_sensors` off, an empty card shows only a sensor that isn't available, and while every sensor
+answers, the box says when they last checked.
 
 ### The destination line
 
