@@ -151,6 +151,8 @@ export class PackageTrackerCard extends LitElement {
     @state() private lineFit: LineFit = { rest: "words", label: true };
     private frame?: number;
     private readonly resizes = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(() => this.measureSoon());
+    /** Whether the card's size is followed, until it leaves the page. */
+    private observing = false;
     /** Keeps the times of the sensors' checks current between their updates. */
     private clock?: ReturnType<typeof setInterval>;
 
@@ -289,6 +291,7 @@ export class PackageTrackerCard extends LitElement {
         super.disconnectedCallback();
         clearInterval(this.clock);
         this.resizes?.disconnect();
+        this.observing = false;
         cancelAnimationFrame(this.frame ?? 0);
     }
 
@@ -526,7 +529,8 @@ export class PackageTrackerCard extends LitElement {
     }
 
     protected shouldUpdate(changed: PropertyValues): boolean {
-        if (!this.config || [...changed.keys()].some((key) => key !== "hass")) {
+        // A card moved to another place starts following its size again at its next render.
+        if (!this.config || !this.observing || [...changed.keys()].some((key) => key !== "hass")) {
             return true;
         }
         const previous = changed.get("hass") as HomeAssistant | undefined;
@@ -616,6 +620,7 @@ export class PackageTrackerCard extends LitElement {
         const card = this.renderRoot.querySelector("ha-card");
         if (card) {
             this.resizes?.observe(card);
+            this.observing = true;
         }
         this.measureSoon();
     }
