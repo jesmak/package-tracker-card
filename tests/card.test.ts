@@ -71,6 +71,28 @@ beforeEach(() => {
 });
 
 describe("the card's size", () => {
+    it("follows its size again after a move that also hands it a new hass", async () => {
+        const observed: Element[] = [];
+        vi.stubGlobal(
+            "ResizeObserver",
+            class {
+                observe = (element: Element) => observed.push(element);
+                unobserve = () => undefined;
+                disconnect = () => observed.splice(0);
+            },
+        );
+        const element = await card(hass());
+        const shown = element.shadowRoot!.querySelector("ha-card");
+        expect(observed).toContain(shown);
+        element.remove();
+        expect(observed).toHaveLength(0);
+        document.body.append(element);
+        element.hass = { ...element.hass! };
+        await element.updateComplete;
+        expect(observed).toContain(shown);
+        vi.unstubAllGlobals();
+    });
+
     it("leaves its rows to its content in a sections view unless it has rows of its own", async () => {
         const element = await card(hass());
         expect(element.getGridOptions()).toEqual({ columns: 12, min_columns: 9, min_rows: 3 });

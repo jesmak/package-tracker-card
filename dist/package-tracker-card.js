@@ -4006,6 +4006,8 @@ var PackageTrackerCard = class extends i4 {
     this.overviewShort = false;
     this.lineFit = { rest: "words", label: true };
     this.resizes = typeof ResizeObserver === "undefined" ? void 0 : new ResizeObserver(() => this.measureSoon());
+    /** Whether the card's size is followed, until it leaves the page. */
+    this.observing = false;
     new ScrollFade(
       this,
       () => this.renderRoot.querySelectorAll(".list"),
@@ -4114,6 +4116,7 @@ var PackageTrackerCard = class extends i4 {
     super.disconnectedCallback();
     clearInterval(this.clock);
     this.resizes?.disconnect();
+    this.observing = false;
     cancelAnimationFrame(this.frame ?? 0);
   }
   /**
@@ -4337,7 +4340,7 @@ var PackageTrackerCard = class extends i4 {
     }
   }
   shouldUpdate(changed) {
-    if (!this.config || [...changed.keys()].some((key) => key !== "hass")) {
+    if (!this.config || !this.observing || [...changed.keys()].some((key) => key !== "hass")) {
       return true;
     }
     const previous = changed.get("hass");
@@ -4409,6 +4412,7 @@ var PackageTrackerCard = class extends i4 {
     const card = this.renderRoot.querySelector("ha-card");
     if (card) {
       this.resizes?.observe(card);
+      this.observing = true;
     }
     this.measureSoon();
   }
