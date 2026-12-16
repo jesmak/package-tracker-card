@@ -49,33 +49,37 @@ more. If you make one, give its repository the topic too.
 The card has a visual editor. Add it from the card picker and choose the sensors. Every option can be set there,
 except the three [set in YAML only](#options-set-in-yaml-only).
 
-| Name                         | Type           | Description                                                                                                                                          | Default    |
-| ---------------------------- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| `type`                       | string         | **Required.** `custom:package-tracker-card`                                                                                                          |            |
-| `entity`                     | string or list | **Required.** The sensor, or sensors, whose packages are listed                                                                                      |            |
-| `layout`                     | string         | `full`, `overview`, `compact` or `line` ([Layouts](#layouts))                                                                                        | `full`     |
-| `title`                      | string         | Shown at the top of the card. A space for none                                                                                                       | `Packages` |
-| `icon`                       | string         | An icon in a disc before the title, such as `mdi:package-variant-closed`                                                                             |            |
-| `statuses`                   | list           | List only the packages with these [statuses](#data)                                                                                                  | all        |
-| `direction`                  | string         | `all`, `incoming` or `outgoing`, the packages sent by the user                                                                                       | `all`      |
-| `max_events`                 | number         | List at most this many incoming packages. A whole number above 0                                                                                     | all        |
-| `max_sent_events`            | number         | List at most this many sent packages. A whole number above 0                                                                                         | all        |
-| `list_rows`                  | number         | The list's greatest height in rows of a sections view, 1 or more, while the card's height follows its content ([Size](#size)). A longer list scrolls | `6`        |
-| `show_progress`              | boolean        | Show how far the package has got, in six steps                                                                                                       | `true`     |
-| `show_latest_event`          | boolean        | Show the status and when it last changed                                                                                                             | `true`     |
-| `show_latest_event_message`  | boolean        | Show what the tracking service last said                                                                                                             | `true`     |
-| `show_latest_event_location` | boolean        | Show where that happened                                                                                                                             | `true`     |
-| `show_origin`                | boolean        | Show who sent the package, or who a sent one goes to                                                                                                 | `true`     |
-| `show_destination`           | boolean        | Show where it is going, or where it is picked up                                                                                                     | `true`     |
-| `show_pickup`                | boolean        | Add the pickup deadline, or the estimate, to that line                                                                                               | `true`     |
-| `show_details`               | boolean        | Show the weight and how many parcels the shipment has                                                                                                | `false`    |
-| `show_sensors`               | boolean        | With nothing to list, name each sensor and when it last checked                                                                                      | `true`     |
-| `wrap_text`                  | boolean        | Wrap long texts over several lines instead of cutting them short, while the card's height follows its content                                        | `false`    |
-| `pickup_code`                | string         | `hidden`, `always`, or `toggle` to reveal it when clicked                                                                                            | `hidden`   |
-| `tracking_link`              | string         | `row`, `number`, or `none`, what opens the tracking page. `number` is for `full` only, elsewhere it counts as `row`                                  | `row`      |
+| Name                         | Type           | Description                                                                                                                                          | Default                                   |
+| ---------------------------- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| `type`                       | string         | **Required.** `custom:package-tracker-card`                                                                                                          |                                           |
+| `entity`                     | string or list | **Required.** The sensor, or sensors, whose packages are listed                                                                                      |                                           |
+| `layout`                     | string         | `full`, `overview`, `compact` or `line` ([Layouts](#layouts))                                                                                        | `full`                                    |
+| `title`                      | string         | Shown at the top of the card. A space for none                                                                                                       | `Packages`                                |
+| `icon_mode`                  | string         | `auto` is the icon of the most pressing thing about the packages. `custom` is `icon`, and no icon without one                                        | `custom` with an `icon`, otherwise `auto` |
+| `icon`                       | string         | An icon of your own, such as `mdi:package-variant`, with `icon_mode: custom`                                                                         |                                           |
+| `icon_color`                 | boolean        | Whether the icon takes the colour of the most pressing thing                                                                                         | `true`                                    |
+| `statuses`                   | list           | List only the packages with these [statuses](#data)                                                                                                  | all                                       |
+| `direction`                  | string         | `all`, `incoming` or `outgoing`, the packages sent by the user                                                                                       | `all`                                     |
+| `max_events`                 | number         | List at most this many incoming packages. A whole number above 0                                                                                     | all                                       |
+| `max_sent_events`            | number         | List at most this many sent packages. A whole number above 0                                                                                         | all                                       |
+| `list_rows`                  | number         | The list's greatest height in rows of a sections view, 1 or more, while the card's height follows its content ([Size](#size)). A longer list scrolls | `6`                                       |
+| `show_progress`              | boolean        | Show how far the package has got, in six steps                                                                                                       | `true`                                    |
+| `show_latest_event`          | boolean        | Show the status and when it last changed                                                                                                             | `true`                                    |
+| `show_latest_event_message`  | boolean        | Show what the tracking service last said                                                                                                             | `true`                                    |
+| `show_latest_event_location` | boolean        | Show where that happened                                                                                                                             | `true`                                    |
+| `show_origin`                | boolean        | Show who sent the package, or who a sent one goes to                                                                                                 | `true`                                    |
+| `show_destination`           | boolean        | Show where it is going, or where it is picked up                                                                                                     | `true`                                    |
+| `show_pickup`                | boolean        | Add the pickup deadline, or the estimate, to that line                                                                                               | `true`                                    |
+| `show_details`               | boolean        | Show the weight and how many parcels the shipment has                                                                                                | `false`                                   |
+| `show_sensors`               | boolean        | With nothing to list, name each sensor and when it last checked                                                                                      | `true`                                    |
+| `wrap_text`                  | boolean        | Wrap long texts over several lines instead of cutting them short, while the card's height follows its content                                        | `false`                                   |
+| `pickup_code`                | string         | `hidden`, `always`, or `toggle` to reveal it when clicked                                                                                            | `hidden`                                  |
+| `tracking_link`              | string         | `row`, `number`, or `none`, what opens the tracking page. `number` is for `full` only, elsewhere it counts as `row`                                  | `row`                                     |
 
 A line is left out when the package has nothing to put on it, so a package without a known place for its latest event
-simply shows one line fewer. A sensor that isn't there is passed over, and the card says so if none of them are.
+simply shows one line fewer. Sensors that aren't there, or that aren't package sensors, are counted on a line over the
+packages of the others, or as an icon where the layout has no room for a line. Their entity IDs are behind the line's
+info button. When none of the sensors can be shown, the card says why in its middle.
 
 ### Options set in YAML only
 
@@ -101,6 +105,10 @@ The header counts the packages on their way, incoming and sent, as an arrow down
 the card lists both, the sent count is in the theme's primary colour, as is each sent package's number. A delivered or
 returned package isn't counted. The counts take every package the card would list, also those past
 `max_events`, and a card that lists only one way counts only that.
+
+The icon before the title says the most pressing thing about the packages, in its colour. Packages ready for pickup come
+first, then those with an exception, those being delivered today and the rest on their way. `icon_mode: custom` puts an
+icon of your own in its place, or none without an `icon`.
 
 Clicking a package, or pressing Enter on its number, opens the tracking page its integration gives for it. A package
 without one isn't clickable.
@@ -221,7 +229,7 @@ lists, and its list has the room left. `height` holds it in pixels instead. It c
 which shows the header and the start of the first package. An edge with packages scrolled past it fades out, so it's
 clear there's more.
 
-The card is 12 columns wide by default and at least 9, or 6 with `layout: line`. It follows its own width rather than the column count, so it
+The card is 12 columns wide by default and at most, and at least 9, or 6 with `layout: line`. It follows its own width rather than the column count, so it
 works the same outside the sections view. The steps' line is one line at any width. The steps are segments that fill
 it while there's room, dots on a narrower card, and on the narrowest the time shortens to the clock time for today or
 the day and month for an earlier day. A shipment number keeps to one line beside the service's pill, cut short when it
@@ -309,9 +317,9 @@ removed.
 The progress bar is six steps, and its line never wraps. Dates and times are written in your language, with the clock
 your Home Assistant profile is set to, rather than as 2026-12-08 09:14. The packages are rows with a rule between them
 rather than boxes, and the **Incoming** and **Sent** labels are gone, a sent package's number being in a colour of its
-own. An empty card no longer says
-so in words, as its header's counts are 0. A card with no `title` now shows **Packages**, in the dashboard's language.
-A space as its title shows none.
+own. A card with no `title` now shows **Packages**, in the dashboard's language. A space as its title shows none. The
+title has an icon before it, the icon of the most pressing thing about the packages. Set `icon_mode: custom` without an
+`icon` for none.
 
 ### From 1.x
 

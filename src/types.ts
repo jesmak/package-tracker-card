@@ -16,6 +16,15 @@ export type Direction = "all" | "incoming" | "outgoing";
  */
 export type Layout = "full" | "overview" | "compact" | "line";
 
+/** `auto` is the icon of the most pressing thing about the packages, `custom` is `icon`, and no icon without one. */
+export const ICON_MODES = ["auto", "custom"] as const;
+type IconMode = (typeof ICON_MODES)[number];
+
+/** An icon without a mode is the user's own. */
+export function iconModeOf(config: Pick<PackageTrackerCardConfig, "icon_mode" | "icon">): IconMode {
+    return config.icon_mode ?? (config.icon ? "custom" : "auto");
+}
+
 export interface PackageTrackerCardConfig extends LovelaceCardConfig, SizeConfig {
     /** One sensor of a tracking integration, or several whose packages are shown together. */
     entity: string | string[];
@@ -23,8 +32,11 @@ export interface PackageTrackerCardConfig extends LovelaceCardConfig, SizeConfig
     /** Shown at the top of the card. `name`, as older versions documented it, is read as the title. */
     title?: string;
     name?: string;
-    /** An icon in a disc before the title. */
+    icon_mode?: IconMode | null;
+    /** The user's own icon, with `icon_mode: custom`. */
     icon?: string;
+    /** Whether the icon takes the colour of the most pressing thing. Left out, it does. */
+    icon_color?: boolean;
     /** Hides the list's scrollbar. The list still fades at the edge where it runs on. */
     hide_scrollbar?: boolean;
     /** Only packages with these statuses are listed. Left out or empty, every status is. */

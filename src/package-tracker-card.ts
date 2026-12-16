@@ -30,7 +30,19 @@ import {
     wholeRows,
 } from "./list-size";
 import { COMPACT_ROW_PX, LAYOUTS, OVERVIEW_MIN_ROWS, layoutStyles, overviewSize } from "./layouts";
-import { lineRest, lookDialog, lookHeader, lookLine, lookScroll, markBar, measureLine, placeDialog } from "./look";
+import {
+    idsInfo,
+    lineRest,
+    lookDialog,
+    lookHeader,
+    lookLine,
+    lookMessage,
+    lookScroll,
+    markBar,
+    measureLine,
+    placeDialog,
+    problem,
+} from "./look";
 import type { LineFit, LinePart } from "./look";
 import { browserLanguage, translate } from "./localize/localize";
 import {
@@ -40,10 +52,10 @@ import {
     formatDay,
     formatShort,
     formatShortDay,
+    formatter,
     headlineOf,
     iconFor,
     isOutgoing,
-    missingEntities,
     nameOf,
     packagesOf,
     stepsOf,
@@ -52,13 +64,15 @@ import {
     since,
     sortPackages,
     trackingUrl,
+    troublesOf,
     withDirection,
     withinLimits,
     whenOf,
     withStatuses,
 } from "./packages";
-import type { DateStyle, Headline, HeadlineKind } from "./packages";
+import type { DateStyle, Headline, HeadlineKind, Trouble } from "./packages";
 import { qrPath } from "./qr";
+import { ICON_MODES, iconModeOf } from "./types";
 import type { Layout, PackageTrackerCardConfig, PickupPoint, Shipment } from "./types";
 
 console.info(
@@ -101,7 +115,7 @@ const NAME_PX = 64;
 const ICON_PX = 14;
 const BAR_GAP_PX = 4;
 
-/** The icon of what the headline of `overview` and `line` says. */
+/** The icon of the most pressing thing, which the headline of `overview` and `line` says in words too. */
 const HEADLINE_ICONS: Record<HeadlineKind, string> = {
     ready: "mdi:check-decagram",
     exception: "mdi:alert-circle",
@@ -109,6 +123,10 @@ const HEADLINE_ICONS: Record<HeadlineKind, string> = {
     moving: "mdi:truck-delivery",
     none: "mdi:package-variant-closed",
 };
+
+/** The icon of sensors that are missing or of the wrong kind, as the shared problems have it, and of those that don't answer. */
+const UNSHOWN_ICON = "mdi:help-circle-outline";
+const DOWN_ICON = "mdi:cloud-off-outline";
 
 const registry = window as unknown as { customCards?: CardRegistration[] };
 registry.customCards = registry.customCards ?? [];
@@ -163,7 +181,7 @@ export class PackageTrackerCard extends LitElement {
         new ScrollFade(
             this,
             () => this.renderRoot.querySelectorAll<HTMLElement>(".list"),
-            () => (this.config?.hide_scrollbar ? "fade" : "both"),
+            () => this.config?.hide_scrollbar === true,
         );
     }
 
@@ -196,7 +214,9 @@ export class PackageTrackerCard extends LitElement {
         const badTypes =
             (config?.hide_scrollbar != null && typeof config.hide_scrollbar !== "boolean") ||
             (config?.title != null && typeof config.title !== "string") ||
-            (config?.icon != null && typeof config.icon !== "string");
+            (config?.icon != null && typeof config.icon !== "string") ||
+            (config?.icon_color != null && typeof config.icon_color !== "boolean") ||
+            (config?.icon_mode != null && !ICON_MODES.includes(config.icon_mode));
         if (noEntity || badCount || badStatuses || badLink || badDirection || badCode || badLayout || badTypes) {
             throw new Error(translate(browserLanguage(), "common.invalid_configuration"));
         }
@@ -236,15 +256,15 @@ export class PackageTrackerCard extends LitElement {
     }
 
     /**
-     * In a sections view the card takes a whole section by default and is never narrower than three quarters of one. With
+     * In a sections view the card takes a whole section by default, never more, and no less than three quarters of one. With
      * no rows or height of its own it follows its content, which the layout tab calls automatic.
      */
     public getGridOptions(): Record<string, unknown> {
         if (this.layoutOf() === "line") {
-            return { columns: 12, min_columns: 6, rows: 1, min_rows: 1, max_rows: 1 };
+            return { columns: 12, min_columns: 6, max_columns: 12, rows: 1, min_rows: 1, max_rows: 1 };
         }
         const rows = gridRows(this.config ?? {});
-        return { columns: 12, min_columns: 9, min_rows: MIN_ROWS, ...(rows === undefined ? {} : { rows }) };
+        return { columns: 12, min_columns: 9, max_columns: 12, min_rows: MIN_ROWS, ...(rows === undefined ? {} : { rows }) };
     }
 
     /**
@@ -440,8 +460,7 @@ export class PackageTrackerCard extends LitElement {
             const style = getComputedStyle(card);
             const foot = px(style.paddingBottom) + px(style.borderBottomWidth);
             if (!list) {
-                const end = card.lastElementChild?.getBoundingClientRect().bottom ?? box.top;
-                card.style.minHeight = `${wholeRows(end - box.top + foot - SLACK_PX)}px`;
+                this.fillEmpty(card);
             } else {
                 const rest = list.getBoundingClientRect().top - box.top + foot;
                 const fill = filledHeights(rest, natural, listHeight(this.sized()));
@@ -515,8 +534,7 @@ export class PackageTrackerCard extends LitElement {
         const style = getComputedStyle(card);
         const foot = px(style.paddingBottom) + px(style.borderBottomWidth);
         if (!list) {
-            const end = card.lastElementChild?.getBoundingClientRect().bottom ?? box.top;
-            card.style.minHeight = `${wholeRows(end - box.top + foot - SLACK_PX)}px`;
+            this.fillEmpty(card);
             return;
         }
         const listBox = list.getBoundingClientRect();
@@ -529,6 +547,12 @@ export class PackageTrackerCard extends LitElement {
         } else {
             list.style.maxHeight = `${fill.list}px`;
         }
+    }
+
+    /** Without a list the card is whole rows too, measured without the height it was given, as a problem's text fills that. */
+    private fillEmpty(card: HTMLElement): void {
+        card.style.minHeight = "";
+        card.style.minHeight = `${wholeRows(card.getBoundingClientRect().height - SLACK_PX)}px`;
     }
 
     protected shouldUpdate(changed: PropertyValues): boolean {
@@ -560,21 +584,16 @@ export class PackageTrackerCard extends LitElement {
             .filter(Boolean)
             .join(" ");
 
-        if (entities(this.config.entity).length === 0) {
-            return html`<ha-card class=${classes} style=${this.cardStyle()}>
-                ${this.header([])}
-                <div class="message">${this.text("common.no_entities")}</div>
-            </ha-card>`;
+        const layout = this.layoutOf();
+        const trouble = this.wholeTrouble(layout === "line");
+        if (trouble && layout === "line") {
+            return html`<ha-card class="look-line">${trouble}</ha-card>`;
         }
-        const missing = missingEntities(this.hass, this.config.entity);
-        if (missing.length === entities(this.config.entity).length) {
-            return html`<ha-card class=${classes} style=${this.cardStyle()}>
-                ${this.header([])}
-                <div class="message">${this.text("common.no_entity")} ${missing.join(", ")}</div>
-            </ha-card>`;
+        if (trouble) {
+            const style = layout === "overview" ? this.overviewStyle(OVERVIEW_MIN_ROWS) : this.cardStyle();
+            return html`<ha-card class=${classes} style=${style}>${this.header()} ${trouble}</ha-card>`;
         }
 
-        const layout = this.layoutOf();
         if (layout === "overview") {
             return this.renderOverview(classes);
         }
@@ -586,15 +605,15 @@ export class PackageTrackerCard extends LitElement {
         }
 
         const packages = this.shown(this.hass, this.config);
+        const chosen = this.chosen(this.hass, this.config);
         const sensors = sensorsOf(this.hass, this.config.entity);
         // A card with nothing to list shows each sensor, so it can be told apart from a broken one, and with show_sensors
         // off only those that don't answer. A sensor that doesn't answer is shown whatever the card lists.
         const named = packages.length === 0 && this.config.show_sensors !== false ? sensors : sensors.filter((sensor) => !sensor.available);
-        // Each package says which way it goes when the card is set to list both ways, whatever the packages happen to be.
-
         return html`
             <ha-card class=${classes} style=${this.cardStyle()}>
-                ${this.header(this.chosen(this.hass, this.config))} ${packages.length ? nothing : this.nothingMoving(named.length === 0)}
+                ${this.header(headlineOf(chosen), chosen)} ${this.unshown().map((found) => this.troubleLine(found))}
+                ${packages.length ? nothing : this.nothingMoving(named.length === 0)}
                 ${named.length ? html`<div class="sensors ${packages.length ? "" : "alone"}">${named.map((sensor) => this.chip(sensor))}</div>` : nothing}
                 ${
                     packages.length
@@ -634,26 +653,93 @@ export class PackageTrackerCard extends LitElement {
         return heightStyle(this.config ?? {}, this.layout) || `--pt-list: ${listHeight(this.sized())}px`;
     }
 
+    /** The height `overview` is held to, or the rows its content takes. */
+    private overviewStyle(rows: number): string {
+        return heightStyle(this.config ?? {}, this.layout) || `height: ${rowsHeight(rows)}px`;
+    }
+
+    /** Why the card has nothing at all to show, or nothing when at least one of its sensors answers. */
+    private wholeTrouble(beside: boolean): TemplateResult | undefined {
+        const given = new Set(entities(this.config!.entity)).size;
+        if (given === 0) {
+            return problem("setup", this.text("common.no_entities"), { beside });
+        }
+        const troubles = troublesOf(this.hass!, this.config!.entity);
+        if (troubles.reduce((count, trouble) => count + trouble.ids.length, 0) < given) {
+            return undefined;
+        }
+        const [first] = troubles;
+        return first.reason === "unavailable"
+            ? problem("unavailable", this.text("common.away"), { beside })
+            : problem("missing", this.troubleText(first), { ids: first.ids, beside });
+    }
+
+    /** The sensors that are missing or of the wrong kind while others answer. One that is unavailable has its own pill. */
+    private unshown(): Trouble[] {
+        return troublesOf(this.hass!, this.config!.entity).filter((trouble) => trouble.reason !== "unavailable");
+    }
+
+    private troubleText({ reason, ids }: Trouble): string {
+        return this.plural(`common.${reason}`, ids.length);
+    }
+
+    private troubleLine(trouble: Trouble): TemplateResult {
+        return html`<div class="look-message">
+            <ha-icon icon=${UNSHOWN_ICON}></ha-icon>
+            <div class="look-message-text">
+                <span class="look-message-words">${this.troubleText(trouble)}</span> ${idsInfo(trouble.ids)}
+            </div>
+        </div>`;
+    }
+
+    /** The tooltip of an icon that tells of them where there is no room for a line and its info button. */
+    private troubleTitle(trouble: Trouble): string {
+        return `${this.troubleText(trouble)}\n${trouble.ids.join(", ")}`;
+    }
+
+    /**
+     * The icon of the most pressing thing, or the user's own, in that thing's colour unless the user has turned it off.
+     */
+    private headerIcon(headline?: Headline): TemplateResult | typeof nothing {
+        const { icon, icon_color: color } = this.config!;
+        const custom = iconModeOf(this.config!) === "custom";
+        if (custom && !icon) {
+            return nothing;
+        }
+        const tone = headline && color !== false ? `tone-${headline.kind}` : "";
+        return html`<span class="look-disc ${tone}"
+            ><ha-icon icon=${custom ? icon! : HEADLINE_ICONS[headline?.kind ?? "none"]}></ha-icon
+        ></span>`;
+    }
+
     /**
      * The header row: the icon, the title, and at its right how many packages are on their way in each direction the card
-     * lists. A title of only spaces is none.
+     * lists. A title of only spaces is none. Without a headline the card has a problem to tell, and the row is the icon and
+     * the title alone, or left out when the card has neither.
      */
-    private header(chosen: Shipment[], down: Sensor[] = []): TemplateResult {
+    private header(
+        headline?: Headline,
+        chosen: Shipment[] = [],
+        alert: TemplateResult | typeof nothing = nothing,
+    ): TemplateResult | typeof nothing {
         // Unset brings the default title, and a title of only spaces is none, the editor's way to have no title.
         const given = this.config?.title ?? this.text("common.title");
         const title = given.trim() ? given : "";
-        const icon = this.config?.icon;
+        const icon = this.headerIcon(headline);
+        if (!headline && !title && icon === nothing) {
+            return nothing;
+        }
         const direction = this.config?.direction ?? "all";
         const moving = chosen.filter((item) => !FINISHED.includes(item.status));
         const incoming = moving.filter((item) => !isOutgoing(item)).length;
         const outgoing = moving.length - incoming;
         return html`<div class="look-header">
-            ${icon ? html`<span class="look-disc"><ha-icon icon=${icon}></ha-icon></span>` : nothing}
+            ${icon}
             <span class="look-title" title=${title || nothing}>${title}</span>
             ${
-                this.config && entities(this.config.entity).length
+                headline
                     ? html`<span class="counts">
-                          ${down.length ? this.downPill(down) : nothing}
+                          ${alert}
                           ${direction === "outgoing" ? nothing : this.count("mdi:arrow-down", incoming, "common.incoming_moving", direction === "all" ? "incoming" : "")}
                           ${direction === "incoming" ? nothing : this.count("mdi:arrow-up", outgoing, "common.outgoing_moving", direction === "all" ? "sent" : "")}
                       </span>`
@@ -662,10 +748,13 @@ export class PackageTrackerCard extends LitElement {
         </div>`;
     }
 
-    /** The sensors that don't answer, as an icon in the header where the card has no other place to say it. */
-    private downPill(down: Sensor[]): TemplateResult {
-        const text = this.text("layout.down").replace("{names}", down.map((sensor) => sensor.short).join(", "));
-        return html`<span class="pill down" title=${text} aria-label=${text}><ha-icon icon="mdi:cloud-off-outline"></ha-icon></span>`;
+    /** The sensors that can't be shown, as one icon in the header where the card has no other place to say it. */
+    private alertPill(icon: string, text: string): TemplateResult {
+        return html`<span class="pill down" title=${text} aria-label=${text}><ha-icon icon=${icon}></ha-icon></span>`;
+    }
+
+    private downText(down: Sensor[]): string {
+        return this.text("layout.down").replace("{names}", down.map((sensor) => sensor.short).join(", "));
     }
 
     /** A count in the header, in the colour of its direction's packages while the card lists both. */
@@ -731,11 +820,14 @@ export class PackageTrackerCard extends LitElement {
             : config.show_sensors === false
               ? sensors.filter((sensor) => !sensor.available)
               : [...sensors.filter((sensor) => !sensor.available), ...sensors.filter((sensor) => sensor.available)];
+        const down = headline.kind === "ready" ? sensors.filter((sensor) => !sensor.available) : [];
+        const alerts = [...(down.length ? [this.downText(down)] : []), ...this.unshown().map((trouble) => this.troubleTitle(trouble))];
+        const alert = alerts.length ? this.alertPill(down.length ? DOWN_ICON : UNSHOWN_ICON, alerts.join("\n")) : nothing;
         const anyQr = this.codeShown() && ready.some((item) => item.pickup_qr);
-        const style = `${heightStyle(config, this.layout) || `height: ${rowsHeight(size.rows)}px`}; --pt-columns: ${columns}; --pt-spread: ${size.spread}px`;
+        const style = `${this.overviewStyle(size.rows)}; --pt-columns: ${columns}; --pt-spread: ${size.spread}px`;
         return html`
             <ha-card class="${classes} overview ${this.overviewShort ? "short" : ""}" style=${style}>
-                ${this.header(chosen, headline.kind === "ready" ? sensors.filter((sensor) => !sensor.available) : [])}
+                ${this.header(headline, chosen, alert)}
                 <div class="headline tone-${headline.kind} ${listed.length ? "listed" : ""}">
                     ${
                         headline.count
@@ -791,7 +883,8 @@ export class PackageTrackerCard extends LitElement {
         const columns = ["18px minmax(0, 1fr) 58px", days ? "var(--pt-when, auto)" : "", button ? "28px" : ""].filter(Boolean).join(" ");
         return html`
             <ha-card class="${classes} compact" style="${this.cardStyle()}; --pt-columns: ${columns}">
-                ${this.header(chosen)} ${chosen.length ? nothing : this.nothingMoving(named.length === 0)}
+                ${this.header(headlineOf(chosen), chosen)} ${this.unshown().map((trouble) => this.troubleLine(trouble))}
+                ${chosen.length ? nothing : this.nothingMoving(named.length === 0)}
                 ${named.length ? html`<div class="sensors ${chosen.length ? "" : "alone"}">${named.map((sensor) => this.chip(sensor))}</div>` : nothing}
                 ${
                     shown.length
@@ -835,13 +928,15 @@ export class PackageTrackerCard extends LitElement {
         }
         const down = sensorsOf(this.hass!, config.entity).filter((sensor) => !sensor.available);
         if (down.length) {
-            const long = this.text("layout.down").replace("{names}", down.map((sensor) => sensor.short).join(", "));
-            parts.push({ tone: "down", icon: "mdi:cloud-off-outline", long });
+            parts.push({ tone: "down", icon: DOWN_ICON, long: this.downText(down) });
+        }
+        for (const trouble of this.unshown()) {
+            parts.push({ icon: UNSHOWN_ICON, title: this.troubleTitle(trouble) });
         }
         const what = this.headlineWhat(headline);
         return html`
-            <ha-card class="as-line look-line tone-${headline.kind} look-fit-${this.lineFit.rest}">
-                <span class="look-disc"><ha-icon icon=${HEADLINE_ICONS[headline.kind]}></ha-icon></span>
+            <ha-card class="look-line tone-${headline.kind} look-fit-${this.lineFit.rest}">
+                ${this.headerIcon(headline)}
                 <span class="look-line-main line-main">${headline.count ? `${headline.count} ${what}` : what}</span>
                 ${lineRest(parts, this.lineFit)}
             </ha-card>
@@ -884,7 +979,7 @@ export class PackageTrackerCard extends LitElement {
         const sensors = sensorsOf(this.hass!, this.config!.entity);
         const down = sensors.filter((sensor) => !sensor.available);
         if (down.length && headline.kind !== "ready") {
-            const text = this.text("layout.down").replace("{names}", down.map((sensor) => sensor.short).join(", "));
+            const text = this.downText(down);
             return html`<span class="headline-sub down name" title=${text}>${text}</span>`;
         }
         const first = headline.ready[0];
@@ -1374,7 +1469,7 @@ export class PackageTrackerCard extends LitElement {
     }
 
     private number(value: number, digits: number): string {
-        return new Intl.NumberFormat(this.language(), { maximumFractionDigits: digits }).format(value);
+        return formatter(Intl.NumberFormat, this.language(), { maximumFractionDigits: digits }).format(value);
     }
 
     /** A line of the package, left out when the configuration hides it or there is nothing to write. */
@@ -1421,7 +1516,7 @@ export class PackageTrackerCard extends LitElement {
                 : format === "24"
                   ? false
                   : format === "system"
-                    ? new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions().hour12
+                    ? formatter(Intl.DateTimeFormat, undefined, { hour: "numeric" }).resolvedOptions().hour12
                     : undefined;
         return { language: this.language(), hour12 };
     }
@@ -1434,6 +1529,7 @@ export class PackageTrackerCard extends LitElement {
         return [
             lookHeader,
             lookLine,
+            lookMessage,
             lookScroll,
             lookDialog,
             fadeStyles,
@@ -1542,14 +1638,6 @@ export class PackageTrackerCard extends LitElement {
                    card's top with. */
                 .sensors.alone {
                     margin-top: 12px;
-                }
-
-                .message {
-                    flex: none;
-                    margin-top: 8px;
-                    font-size: 13px;
-                    line-height: 20px;
-                    color: var(--secondary-text-color);
                 }
 
                 /* A row reaches past its text at both ends, for its hover: the list makes room for it at its start, and at its

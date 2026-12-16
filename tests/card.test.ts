@@ -95,7 +95,7 @@ describe("the card's size", () => {
 
     it("leaves its rows to its content in a sections view unless it has rows of its own", async () => {
         const element = await card(hass());
-        expect(element.getGridOptions()).toEqual({ columns: 12, min_columns: 9, min_rows: 3 });
+        expect(element.getGridOptions()).toEqual({ columns: 12, min_columns: 9, max_columns: 12, min_rows: 3 });
         const taller = await card(hass(), { rows: 7 });
         expect(taller.getGridOptions()).toMatchObject({ rows: 7, min_rows: 3 });
     });
@@ -163,7 +163,7 @@ describe("the card's size", () => {
         // Left empty in YAML, it is unset.
         expect(() => element.setConfig(config({ rows: null }))).not.toThrow();
         expect(() => element.setConfig(config({ rows: 3 }))).not.toThrow();
-        for (const extra of [{ hide_scrollbar: "true" }, { title: 5 }, { icon: 5 }]) {
+        for (const extra of [{ hide_scrollbar: "true" }, { title: 5 }, { icon: 5 }, { icon_mode: "own" }, { icon_color: "no" }]) {
             expect(() => element.setConfig(config(extra))).toThrow(translate(browserLanguage(), "common.invalid_configuration"));
         }
     });
@@ -314,7 +314,7 @@ describe("when there is nothing to track", () => {
             false,
         ],
         ["its name alone when it doesn't tell the time", sensor(POSTI, "unknown", { friendly_name: "Posti" }), "Posti", false],
-        ["its entity ID without a name", sensor(POSTI, "unknown", {}), POSTI, false],
+        ["its entity ID in words without a name", sensor(POSTI, "unknown", {}), "posti omaposti", false],
         [
             "that it doesn't answer",
             sensor(POSTI, "unavailable", { friendly_name: "Posti", restored: true }),
@@ -333,13 +333,12 @@ describe("when there is nothing to track", () => {
             "Posti",
             false,
         ],
-        ["that Home Assistant doesn't have it", undefined, `${POSTI} · ei käytettävissä`, true],
     ])("shows each sensor and %s", async (_name, posti, text, down) => {
         vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
         try {
             const states = {
                 [MATKAHUOLTO]: sensor(MATKAHUOLTO, "unknown", { friendly_name: "Matkahuolto" }),
-                ...(posti ? { [POSTI]: posti } : {}),
+                [POSTI]: posti,
             };
             const root = shadow(await card({ locale: { language: "fi" }, states }));
             const chips = [...root.querySelectorAll(".sensor")];
@@ -512,7 +511,7 @@ describe("when the configuration is wrong", () => {
         const stub = (customElements.get("package-tracker-card") as unknown as typeof PackageTrackerCard).getStubConfig(state);
         expect(stub).toEqual({ entity: [] });
         const root = shadow(await card(state, stub as Partial<PackageTrackerCardConfig>));
-        expect(root.querySelector(".message")?.textContent?.trim()).toBe(translate("fi", "common.no_entities"));
+        expect(root.querySelector(".look-middle .look-message-words")?.textContent).toBe(translate("fi", "common.no_entities"));
     });
 
     it("takes an empty max_events as no limit", async () => {
@@ -538,9 +537,54 @@ describe("when the configuration is wrong", () => {
         expect(() => element.setConfig({ type: "custom:package-tracker-card", entity: POSTI, ...config } as never)).toThrow();
     });
 
-    it("says which entity is missing instead of throwing", async () => {
-        const root = shadow(await card(hass({}), { entity: "sensor.gone" }));
-        expect(root.querySelector(".message")?.textContent).toContain("sensor.gone");
+    const said = (root: ShadowRoot) => ({
+        words: [...root.querySelectorAll(".look-message-words")].map((words) => words.textContent),
+        ids: [...root.querySelectorAll(".look-ids div")].map((id) => id.textContent),
+    });
+    const down = { entity_id: MATKAHUOLTO, state: "unavailable", last_changed: "2026-09-16", attributes: {} };
+    const other = { entity_id: POSTI, state: "21.5", last_changed: "2026-09-16", attributes: {} };
+
+    it.each<[string, HomeAssistant["states"], string[], string[]]>([
+        ["missing", {}, ["2 pakettianturia ei löydy"], [POSTI, MATKAHUOLTO]],
+        ["missing, the rest unavailable", { [MATKAHUOLTO]: down }, ["Pakettianturia ei löydy"], [POSTI]],
+        [
+            "of the wrong kind, the rest unavailable",
+            { [POSTI]: other, [MATKAHUOLTO]: down },
+            ["Valittu anturi ei ole pakettianturi"],
+            [POSTI],
+        ],
+        [
+            "unavailable",
+            { [POSTI]: { ...down, entity_id: POSTI }, [MATKAHUOLTO]: down },
+            ["Pakettien tiedot eivät ole juuri nyt saatavilla"],
+            [],
+        ],
+    ])("says why in every layout when every sensor is %s, with only its icon and title over it", async (_why, states, words, ids) => {
+        for (const layout of ["full", "overview", "compact", "line"] as const) {
+            const root = shadow(await card({ ...hass({}), states }, { layout }));
+            expect(said(root), layout).toEqual({ words, ids });
+            expect(root.querySelector(".look-middle"), layout).not.toBeNull();
+            expect(root.querySelector(".counts, .nothing, .headline, .sensors"), layout).toBeNull();
+            expect(root.querySelector(".look-title")?.textContent, layout).toBe(layout === "line" ? undefined : "Paketit");
+        }
+        const bare = shadow(await card({ ...hass({}), states }, { title: " ", icon_mode: "custom" }));
+        expect(bare.querySelector(".look-header")).toBeNull();
+    });
+
+    it("tells of the sensors it can't show beside those it can, on a line or as an icon", async () => {
+        const config = { entity: [POSTI, "sensor.gone", "sensor.lost"] };
+        for (const layout of ["full", "compact"] as const) {
+            const root = shadow(await card(hass({ [POSTI]: [WAITING] }), { ...config, layout }));
+            expect(said(root), layout).toEqual({ words: ["2 pakettianturia ei löydy"], ids: ["sensor.gone", "sensor.lost"] });
+            expect(root.querySelector(".look-middle, .sensor"), layout).toBeNull();
+        }
+        for (const [layout, icon] of [
+            ["overview", ".counts .pill:first-child"],
+            ["line", ".look-rest-long ha-icon"],
+        ] as const) {
+            const root = shadow(await card(hass({ [POSTI]: [WAITING] }), { ...config, layout }));
+            expect(root.querySelector(icon)?.getAttribute("title"), layout).toBe("2 pakettianturia ei löydy\nsensor.gone, sensor.lost");
+        }
     });
 
     it("still lists the packages of the sensors that are there", async () => {
@@ -1123,11 +1167,19 @@ describe("the header", () => {
         expect(icon).toBe(direction === "incoming" ? "mdi:arrow-down" : "mdi:arrow-up");
     });
 
-    it("has an icon in a disc before the title when given one", async () => {
-        expect(shadow(await card(hass())).querySelector(".look-disc")).toBeNull();
-        const root = shadow(await card(hass(), { icon: "mdi:package-variant-closed", title: "Paketit" }));
-        expect(root.querySelector(".look-disc ha-icon")?.getAttribute("icon")).toBe("mdi:package-variant-closed");
-        expect(root.querySelector(".look-title")?.textContent).toBe("Paketit");
+    it("has the icon and the colour of the most pressing thing, the user's own icon or none, in every layout", async () => {
+        const state = hass({ [POSTI]: [WAITING, { ...WAITING, shipment_number: "JJFI0003", status: 5 }], [MATKAHUOLTO]: [] });
+        for (const layout of ["full", "overview", "compact", "line"] as const) {
+            const icon = async (config: Partial<PackageTrackerCardConfig>) => {
+                const disc = shadow(await card(state, { layout, ...config })).querySelector(".look-disc");
+                return disc && [disc.querySelector("ha-icon")!.getAttribute("icon"), disc.classList.contains("tone-ready")];
+            };
+            expect(await icon({}), layout).toEqual(["mdi:check-decagram", true]);
+            expect(await icon({ icon_color: false }), layout).toEqual(["mdi:check-decagram", false]);
+            expect(await icon({ icon: "mdi:package-variant" }), layout).toEqual(["mdi:package-variant", true]);
+            expect(await icon({ icon: "mdi:package-variant", icon_mode: "auto" }), layout).toEqual(["mdi:check-decagram", true]);
+            expect(await icon({ icon_mode: "custom" }), layout).toBeNull();
+        }
     });
 
     it("takes a title of only spaces as none, and keeps its counts", async () => {
