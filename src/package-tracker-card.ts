@@ -30,7 +30,7 @@ import {
     wholeRows,
 } from "./list-size";
 import { COMPACT_ROW_PX, LAYOUTS, OVERVIEW_MIN_ROWS, layoutStyles, overviewSize } from "./layouts";
-import { lineRest, lookHeader, lookLine, lookScroll, markBar, measureLine } from "./look";
+import { lineRest, lookDialog, lookHeader, lookLine, lookScroll, markBar, measureLine, placeDialog } from "./look";
 import type { LineFit, LinePart } from "./look";
 import { browserLanguage, translate } from "./localize/localize";
 import {
@@ -151,6 +151,7 @@ export class PackageTrackerCard extends LitElement {
     @state() private lineFit: LineFit = { rest: "words", label: true };
     private frame?: number;
     private readonly resizes = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(() => this.measureSoon());
+    private readonly dialogResizes = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(() => this.placeQr());
     /** Whether the card's size is followed, until it leaves the page. */
     private observing = false;
     /** Keeps the times of the sensors' checks current between their updates. */
@@ -293,6 +294,8 @@ export class PackageTrackerCard extends LitElement {
         this.resizes?.disconnect();
         this.observing = false;
         cancelAnimationFrame(this.frame ?? 0);
+        // Off the page a dialog keeps its `open` attribute, and would come back open but not over the card.
+        this.closeQr();
     }
 
     /**
@@ -547,6 +550,7 @@ export class PackageTrackerCard extends LitElement {
         }
         const held = heightStyle(this.config, this.layout) !== "";
         const classes = [
+            "look-dims",
             held ? "held" : "follows",
             this.narrow && "narrow",
             this.config.wrap_text && !held && "wrap",
@@ -611,7 +615,7 @@ export class PackageTrackerCard extends LitElement {
     protected updated(changed: PropertyValues): void {
         // Opened only as the package is chosen, so a redraw while it is closing doesn't open it again.
         if (changed.has("qr") && this.qr) {
-            this.renderRoot.querySelector<HTMLDialogElement>("dialog.qr")?.showModal();
+            this.openQr();
         }
         // An update already queued still runs after the card has left the page, and must not start watching again.
         if (!this.isConnected) {
@@ -1243,16 +1247,44 @@ export class PackageTrackerCard extends LitElement {
         this.qr = item;
     }
 
+    private openQr(): void {
+        const dialog = this.renderRoot.querySelector<HTMLDialogElement>("dialog.qr");
+        if (!dialog || dialog.open) {
+            return;
+        }
+        dialog.showModal();
+        this.placeQr();
+        this.dialogResizes?.observe(dialog);
+        window.addEventListener("resize", this.placeQr);
+        window.addEventListener("scroll", this.placeQr, true);
+    }
+
+    /** Over the card, which it follows while the page scrolls or the dialog's size changes. */
+    private readonly placeQr = (): void => {
+        const dialog = this.renderRoot.querySelector<HTMLDialogElement>("dialog.qr");
+        const card = this.renderRoot.querySelector<HTMLElement>("ha-card");
+        if (dialog && card) {
+            placeDialog(dialog, card);
+        }
+    };
+
     private closeQr(): void {
         this.renderRoot.querySelector<HTMLDialogElement>("dialog.qr")?.close();
-        this.qr = undefined;
+        this.qrClosed();
     }
+
+    private readonly qrClosed = (): void => {
+        this.dialogResizes?.disconnect();
+        window.removeEventListener("resize", this.placeQr);
+        window.removeEventListener("scroll", this.placeQr, true);
+        this.qr = undefined;
+    };
 
     /**
      * The QR code large enough to scan off the screen, with the code under it for a counter that types it in, or the code
      * alone for a package without one, which only the layouts without a code of their own open. The compartment is the
      * door the code opens, or without a code the counter's shelf.
-     * A modal dialog of the card's own, in the browser's top layer, so no card or view around it can clip it.
+     * A modal dialog over the card, in the browser's top layer, so no card or view around it can clip it.
      * Esc, the close button and a click outside it close it.
      */
     private qrDialog(): TemplateResult | typeof nothing {
@@ -1266,9 +1298,9 @@ export class PackageTrackerCard extends LitElement {
         const deadline = AT_PICKUP_POINT.includes(item.status) ? item.pickup_deadline : undefined;
         return html`
             <dialog
-                class="qr"
+                class="look-dialog qr"
                 aria-labelledby="qr-title"
-                @close=${() => (this.qr = undefined)}
+                @close=${this.qrClosed}
                 @click=${(event: Event) => event.target === event.currentTarget && this.closeQr()}
             >
                 <div class="qr-content">
@@ -1403,6 +1435,7 @@ export class PackageTrackerCard extends LitElement {
             lookHeader,
             lookLine,
             lookScroll,
+            lookDialog,
             fadeStyles,
             layoutStyles,
             css`
@@ -1872,23 +1905,15 @@ export class PackageTrackerCard extends LitElement {
                     }
                 }
 
+                /* As high as its content, not the shared 480 px at most, so the code is whole on the screen to be scanned. */
                 dialog.qr {
-                    box-sizing: border-box;
-                    width: min(384px, calc(100vw - 32px));
-                    max-height: calc(100vh - 32px);
+                    max-height: calc(100vh - 16px);
                     padding: 0;
-                    border: 0;
-                    border-radius: var(--ha-dialog-border-radius, 24px);
-                    background: var(--ha-dialog-surface-background, var(--card-background-color, #fff));
-                    color: var(--primary-text-color);
-                    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
-                }
-
-                dialog.qr::backdrop {
-                    background: rgba(0, 0, 0, 0.6);
                 }
 
                 .qr-content {
+                    min-height: 0;
+                    overflow-y: auto;
                     display: flex;
                     flex-direction: column;
                     align-items: center;

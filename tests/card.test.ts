@@ -909,6 +909,41 @@ describe("the QR code", () => {
         expect(dialog(root)).toBeNull();
     });
 
+    it("lies over the card, and follows it while the page scrolls until it closes", async () => {
+        const element = await card(hass({ [POSTI]: [atCounter] }), { pickup_code: "always" });
+        const root = shadow(element);
+        let top = 100;
+        const haCard = root.querySelector("ha-card")!;
+        haCard.getBoundingClientRect = () => ({ left: 40, top, width: 400, height: 300, right: 440, bottom: top + 300 }) as DOMRect;
+        button(root)?.click();
+        await element.updateComplete;
+        const open = dialog(root)!;
+        expect([open.style.left, open.style.top, open.style.width]).toEqual(["40px", "100px", "400px"]);
+
+        top = 60;
+        window.dispatchEvent(new Event("scroll"));
+        expect(open.style.top).toBe("60px");
+
+        (root.querySelector(".qr-close") as HTMLButtonElement).click();
+        top = 20;
+        window.dispatchEvent(new Event("scroll"));
+        expect(open.style.top).toBe("60px");
+    });
+
+    it("is closed when the card leaves the page, and doesn't come back open", async () => {
+        const element = await card(hass({ [POSTI]: [atCounter] }), { pickup_code: "always" });
+        const root = shadow(element);
+        button(root)?.click();
+        await element.updateComplete;
+        const open = dialog(root)!;
+
+        element.remove();
+        expect(open.open).toBe(false);
+        document.body.append(element);
+        await element.updateComplete;
+        expect(dialog(root)).toBeNull();
+    });
+
     it("leaves the code covered in the list", async () => {
         const element = await card(hass({ [POSTI]: [atCounter] }), { pickup_code: "toggle" });
         const root = shadow(element);
