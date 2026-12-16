@@ -72,9 +72,10 @@ describe("the visual editor", () => {
 
     it("asks for the layout, a title, the sensors, the sizes and the lines", async () => {
         const schema = form(await editor()).schema;
-        expect(schema.slice(0, 4).map((entry) => entry.name)).toEqual(["layout", "title", "icon", "entity"]);
+        const custom = form(await editor({ icon: "mdi:package-variant" })).schema.filter((entry) => entry.name === "icon");
+        expect(schema.slice(0, 4).map((entry) => entry.name)).toEqual(["layout", "title", "icon_mode", "icon_color"]);
         // The list of parts stands for their switches.
-        const names = schema.flatMap((entry) => (entry.name === "shown" ? [...PARTS] : [entry.name as string]));
+        const names = [...schema, ...custom].flatMap((entry) => (entry.name === "shown" ? [...PARTS] : [entry.name as string]));
         // The rows, the height and the scrollbar are set in YAML only, for a dashboard fitted by hand.
         expect(names).not.toContain("rows");
         expect(names).not.toContain("height");
@@ -236,11 +237,12 @@ describe("the visual editor", () => {
 
     it("shows only what the chosen layout reads", async () => {
         const names = async (layout: string) => form(await editor({ layout: layout as never })).schema.map((entry) => entry.name);
-        expect(await names("line")).toEqual(["layout", "entity", "direction", "statuses"]);
+        expect(await names("line")).toEqual(["layout", "icon_mode", "icon_color", "entity", "direction", "statuses"]);
         expect(await names("overview")).toEqual([
             "layout",
             "title",
-            "icon",
+            "icon_mode",
+            "icon_color",
             "entity",
             "direction",
             "statuses",
@@ -251,7 +253,8 @@ describe("the visual editor", () => {
         expect(await names("compact")).toEqual([
             "layout",
             "title",
-            "icon",
+            "icon_mode",
+            "icon_color",
             "entity",
             "direction",
             "max_events",
@@ -265,7 +268,8 @@ describe("the visual editor", () => {
         expect(await names("full")).toEqual([
             "layout",
             "title",
-            "icon",
+            "icon_mode",
+            "icon_color",
             "entity",
             "direction",
             "max_events",
@@ -277,6 +281,29 @@ describe("the visual editor", () => {
             "show_sensors",
             "list_rows",
             "tracking_link",
+        ]);
+    });
+
+    it("offers the icon only in the custom mode, and its colour only while there is one", async () => {
+        const fields = async (config: Partial<PackageTrackerCardConfig>) =>
+            form(await editor(config))
+                .schema.map((entry) => entry.name as string)
+                .filter((name) => name.startsWith("icon"));
+        expect(await fields({})).toEqual(["icon_mode", "icon_color"]);
+        expect(await fields({ icon_mode: "custom" })).toEqual(["icon_mode", "icon"]);
+        expect(await fields({ icon: "mdi:package-variant" })).toEqual(["icon_mode", "icon", "icon_color"]);
+        expect(form(await editor({ icon: "mdi:package-variant" })).data.icon_mode).toBe("custom");
+
+        const element = await editor({ icon: "mdi:package-variant" });
+        const changes = changesOf(element);
+        const set = (value: object) =>
+            form(element).dispatchEvent(new CustomEvent("value-changed", { detail: { value: { ...form(element).data, ...value } } }));
+        set({ icon_mode: "auto", icon_color: false });
+        set({ icon: "" });
+        const rest = { type: "custom:package-tracker-card", entity: ["sensor.posti_omaposti"] };
+        expect(changes).toEqual([
+            { ...rest, icon_color: false },
+            { ...rest, icon_mode: "custom" },
         ]);
     });
 

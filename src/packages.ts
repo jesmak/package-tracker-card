@@ -1,5 +1,5 @@
 import { DELIVERED, FINISHED, IN_DELIVERY, READY_FOR_PICKUP, RETURNED, STEPS, UNKNOWN } from "./const";
-import type { HomeAssistant } from "./hass";
+import type { HassEntity, HomeAssistant } from "./hass";
 import type { Direction, Shipment } from "./types";
 
 /** One icon per status, in the order the tracking integrations number them. */
@@ -54,6 +54,46 @@ export function packagesOf(hass: HomeAssistant, entity: string | string[]): Ship
 
 let lastDropped = 0;
 
+/** Why a sensor can't be shown: it isn't there, it isn't a package sensor, or it has no data right now. */
+export type Reason = "missing" | "wrong" | "unavailable";
+
+function reasonOf(state: HassEntity | undefined): Reason | undefined {
+    if (!state) {
+        return "missing";
+    }
+    if (state.state === "unavailable") {
+        return "unavailable";
+    }
+    if (Array.isArray(state.attributes.packages)) {
+        return undefined;
+    }
+    return state.state === "unknown" ? "unavailable" : "wrong";
+}
+
+/** The card's sensors that can't be shown for the same reason. */
+export interface Trouble {
+    reason: Reason;
+    ids: string[];
+}
+
+/** What is wrong with the card's sensors, one for each reason, the one the user can mend first. */
+export function troublesOf(hass: HomeAssistant, entity: string | string[]): Trouble[] {
+    const ids = [...new Set(entities(entity))];
+    return (["missing", "wrong", "unavailable"] as const)
+        .map((reason) => ({ reason, ids: ids.filter((id) => reasonOf(hass.states[id]) === reason) }))
+        .filter((trouble) => trouble.ids.length > 0);
+}
+
+/** Kept, as making a formatter is slow and every package has several dates on every redraw. */
+const formatters = new Map<string, unknown>();
+
+export function formatter<T, O>(Kind: new (language?: string, options?: O) => T, language: string | undefined, options: O): T {
+    const key = `${Kind.name} ${language} ${JSON.stringify(options)}`;
+    const kept = (formatters.get(key) as T | undefined) ?? new Kind(language, options);
+    formatters.set(key, kept);
+    return kept;
+}
+
 /**
  * A sensor the card was given: its name, a short one for tight spots, whether it answers, and when it last read its
  * packages, if it tells.
@@ -66,12 +106,13 @@ export interface Sensor {
 }
 
 /**
- * Every sensor the card was given, in its order. One Home Assistant doesn't have, or that is unavailable, doesn't answer.
+ * Every package sensor the card was given, in its order. One that is unavailable doesn't answer.
  * The short name is the carrier its device names as manufacturer, as the full name usually adds the account. It is the
  * full name when the user has renamed the device, or when another of the card's sensors has the same carrier.
  */
 export function sensorsOf(hass: HomeAssistant, entity: string | string[]): Sensor[] {
-    const sensors = entities(entity).map((id) => {
+    const shown = entities(entity).filter((id) => [undefined, "unavailable"].includes(reasonOf(hass.states[id])));
+    const sensors = shown.map((id) => {
         const state = hass.states[id];
         // The name Home Assistant composes from the device's and the entity's own, where its frontend has that.
         const name =
@@ -80,11 +121,12 @@ export function sensorsOf(hass: HomeAssistant, entity: string | string[]): Senso
         const deviceId = hass.entities?.[id]?.device_id;
         const device = deviceId ? hass.devices?.[deviceId] : undefined;
         const carrier = device && !device.name_by_user ? device.manufacturer : undefined;
-        const full = typeof name === "string" && name !== "" ? name : id;
+        // Home Assistant names an entity without a name by its ID in words too.
+        const full = typeof name === "string" && name !== "" ? name : id.slice(id.indexOf(".") + 1).replaceAll("_", " ");
         return {
             name: full,
             short: carrier || full,
-            available: !!state && state.state !== "unavailable",
+            available: !reasonOf(state),
             checked: typeof checked === "string" && !Number.isNaN(Date.parse(checked)) ? checked : undefined,
         };
     });
@@ -100,7 +142,7 @@ export function since(iso: string, language: string, now: number = Date.now()): 
         return undefined;
     }
     const format = (value: number, unit: string) =>
-        new Intl.NumberFormat(language, { style: "unit", unit, unitDisplay: "short" }).format(value);
+        formatter(Intl.NumberFormat, language, { style: "unit", unit, unitDisplay: "short" }).format(value);
     if (minutes < 60) {
         return format(minutes, "minute");
     }
@@ -117,7 +159,7 @@ export function ago(iso: string, language: string, now: number = Date.now()): st
     if (!(minutes >= 1)) {
         return undefined;
     }
-    const format = new Intl.RelativeTimeFormat(language, { numeric: "always", style: "short" });
+    const format = formatter(Intl.RelativeTimeFormat, language, { numeric: "always", style: "short" });
     if (minutes < 60) {
         return format.format(-minutes, "minute");
     }
@@ -202,11 +244,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Sensors named in the configuration that Home Assistant doesn't have. */
-export function missingEntities(hass: HomeAssistant, entity: string | string[]): string[] {
-    return entities(entity).filter((id) => hass.states[id] === undefined);
-}
-
 /** The packages with one of `statuses`, or all of them when no statuses are given. */
 export function withStatuses(packages: Shipment[], statuses: number[] | undefined): Shipment[] {
     return statuses && statuses.length > 0 ? packages.filter((item) => statuses.includes(item.status)) : packages;
@@ -285,7 +322,7 @@ function momentOf(date: string | null | undefined): { at: Date; timed: boolean }
 }
 
 function clock(at: Date, style: DateStyle): string {
-    return new Intl.DateTimeFormat(style.language, { hour: "numeric", minute: "2-digit", hour12: style.hour12 }).format(at);
+    return formatter(Intl.DateTimeFormat, style.language, { hour: "numeric", minute: "2-digit", hour12: style.hour12 }).format(at);
 }
 
 /**
@@ -298,7 +335,7 @@ export function formatDateTime(date: string | null | undefined, style: DateStyle
     if (!moment) {
         return "";
     }
-    const day = new Intl.DateTimeFormat(style.language, { day: "numeric", month: "numeric", year: "numeric" }).format(moment.at);
+    const day = formatter(Intl.DateTimeFormat, style.language, { day: "numeric", month: "numeric", year: "numeric" }).format(moment.at);
     return moment.timed ? `${day} ${clock(moment.at, style)}` : day;
 }
 
@@ -319,7 +356,7 @@ export function formatShort(date: string | null | undefined, style: DateStyle, n
     if (moment.timed && moment.at.toDateString() === new Date(now).toDateString()) {
         return clock(moment.at, style);
     }
-    return new Intl.DateTimeFormat(style.language, { day: "numeric", month: "numeric" }).format(moment.at);
+    return formatter(Intl.DateTimeFormat, style.language, { day: "numeric", month: "numeric" }).format(moment.at);
 }
 
 /**
@@ -329,7 +366,7 @@ export function formatShort(date: string | null | undefined, style: DateStyle, n
 export function formatShortDay(date: string | null | undefined, style: DateStyle, now: number = Date.now()): string {
     const moment = momentOf(date);
     if (moment && !moment.timed && moment.at.toDateString() === new Date(now).toDateString()) {
-        return new Intl.RelativeTimeFormat(style.language, { numeric: "auto" }).format(0, "day");
+        return formatter(Intl.RelativeTimeFormat, style.language, { numeric: "auto" }).format(0, "day");
     }
     return formatShort(date, style, now);
 }
@@ -375,9 +412,9 @@ export function formatDay(date: string | null | undefined, style: DateStyle, now
     // Rounded, as a day with a change of clock is an hour shorter or longer.
     const days = Math.round((midnight(moment.at) - midnight(new Date(now))) / 86_400_000);
     if (Math.abs(days) <= 1) {
-        return new Intl.RelativeTimeFormat(style.language, { numeric: "auto" }).format(days, "day");
+        return formatter(Intl.RelativeTimeFormat, style.language, { numeric: "auto" }).format(days, "day");
     }
-    return new Intl.DateTimeFormat(style.language, { weekday: "short", day: "numeric", month: "numeric" }).format(moment.at);
+    return formatter(Intl.DateTimeFormat, style.language, { weekday: "short", day: "numeric", month: "numeric" }).format(moment.at);
 }
 
 /** What names a package where its number would be too long: who sent it, or who a sent one goes to, else its carrier. */

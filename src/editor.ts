@@ -13,6 +13,7 @@ import type { HomeAssistant } from "./hass";
 import { LAYOUTS } from "./layouts";
 import { heightStyle } from "./list-size";
 import { browserLanguage, translate } from "./localize/localize";
+import { ICON_MODES, iconModeOf } from "./types";
 import type { PackageTrackerCardConfig } from "./types";
 
 interface SchemaEntry {
@@ -21,6 +22,8 @@ interface SchemaEntry {
 
 const DEFAULTS: Record<string, unknown> = {
     layout: "full",
+    icon_mode: ICON_MODES[0],
+    icon_color: true,
     show_progress: true,
     show_pickup: true,
     show_details: false,
@@ -80,7 +83,7 @@ export function partSwitches(shown: readonly string[]): Record<string, boolean> 
 const toggle = (name: string) => ({ name, selector: { boolean: {} } });
 
 /**
- * Only what the chosen layout reads: `line` the packages chosen, `overview` its header and codes besides, `compact` its
+ * Only what the chosen layout reads: `line` its icon and the packages chosen, `overview` its title and codes besides, `compact` its
  * limits and list too, and `full` every line of a package. Options of another layout stay in the YAML, unread.
  */
 function schema(hass: HomeAssistant, config: PackageTrackerCardConfig, text: (key: string) => string) {
@@ -88,18 +91,18 @@ function schema(hass: HomeAssistant, config: PackageTrackerCardConfig, text: (ke
     const full = layout === "full";
     const headed = layout !== "line";
     const listed = full || layout === "compact";
+    const custom = iconModeOf(config) === "custom";
     const direction = config.direction ?? "all";
     // Held to rows or a height, the card is that tall whatever its list, and keeps its texts to one line.
     const held = heightStyle(config, "grid") !== "";
     const number = (name: string) => ({ name, selector: { number: { min: 1, max: 50, step: 1, mode: "box" } } });
     return [
         layoutField(LAYOUTS, text),
-        ...(headed
-            ? [
-                  { name: "title", selector: { text: {} } },
-                  { name: "icon", selector: { icon: {} } },
-              ]
-            : []),
+        ...(headed ? [{ name: "title", selector: { text: {} } }] : []),
+        dropdown("icon_mode", ICON_MODES, text),
+        ...(custom ? [{ name: "icon", selector: { icon: {} } }] : []),
+        // Without an icon there is nothing to colour.
+        ...(custom && !config.icon ? [] : [toggle("icon_color")]),
         {
             name: "entity",
             required: true,
@@ -150,7 +153,7 @@ export class PackageTrackerCardEditor extends LitElement {
         return html`
             <ha-form
                 .hass=${this.hass}
-                .data=${{ ...DEFAULTS, list_rows: DEFAULT_LIST_ROWS, ...this.config, entity, statuses, shown: shownParts(this.config), ...link }}
+                .data=${{ ...DEFAULTS, list_rows: DEFAULT_LIST_ROWS, ...this.config, icon_mode: iconModeOf(this.config), entity, statuses, shown: shownParts(this.config), ...link }}
                 .schema=${schema(this.hass, this.config, (key) => this.text(key))}
                 .computeLabel=${(entry: SchemaEntry) => this.text(`editor.${entry.name}`)}
                 .computeHelper=${(entry: SchemaEntry) => this.helper(entry.name)}
@@ -178,6 +181,10 @@ export class PackageTrackerCardEditor extends LitElement {
             config.statuses = statuses;
         }
 
+        // The card's own icon needs no icon, and an icon kept in the YAML would turn the mode back.
+        if (config.icon_mode === ICON_MODES[0]) {
+            delete config.icon;
+        }
         // An emptied number means "no limit", and an empty title or icon means none at all.
         if (config.list_rows === DEFAULT_LIST_ROWS) {
             delete config.list_rows;
@@ -203,7 +210,7 @@ export class PackageTrackerCardEditor extends LitElement {
     }
 
     private helper(name: string): string | undefined {
-        return helperOf((key) => this.text(key), name);
+        return helperOf((key) => this.text(key), name, this.text("common.title"));
     }
 
     private language(): string {

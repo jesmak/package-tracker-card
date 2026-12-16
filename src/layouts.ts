@@ -427,10 +427,12 @@ export const layoutStyles = /* @__PURE__ */ (() => css`
         }
     }
 
-    /* line. The shared look-line, in the headline's tone. Not named line, which is a package's event line. */
-    .as-line .look-disc {
+    /* The header's icon, and line's, in the headline's tone unless its colour is off. */
+    .look-disc[class*="tone-"] {
         --look-state: var(--pt-tone);
     }
+
+    /* line. The shared look-line, in the headline's tone. Not named line, which is a package's event line. */
 
     .line-main {
         color: var(--pt-tone);

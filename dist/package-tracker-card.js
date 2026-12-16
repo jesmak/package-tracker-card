@@ -737,10 +737,10 @@ var STEPS = {
 var STEP_COUNT = 6;
 
 // src/editor-parts.ts
-function helperOf(text, name) {
+function helperOf(text, name, title = "") {
   const key = `editor.${name}_helper`;
   const helper = text(key);
-  return helper === key ? void 0 : helper;
+  return helper === key ? void 0 : helper.replace("{title}", () => title);
 }
 function dropdown(name, values, text) {
   return {
@@ -1161,10 +1161,12 @@ var layoutStyles = /* @__PURE__ */ (() => i`
         }
     }
 
-    /* line. The shared look-line, in the headline's tone. Not named line, which is a package's event line. */
-    .as-line .look-disc {
+    /* The header's icon, and line's, in the headline's tone unless its colour is off. */
+    .look-disc[class*="tone-"] {
         --look-state: var(--pt-tone);
     }
+
+    /* line. The shared look-line, in the headline's tone. Not named line, which is a package's event line. */
 
     .line-main {
         color: var(--pt-tone);
@@ -1264,8 +1266,12 @@ var en_default = {
     checked: "checked",
     just_now: "just now",
     unavailable: "not available",
-    no_entity: "No such entity:",
-    no_entities: "No package sensors yet. Add a sensor in the card's settings.",
+    no_entities: "Add the package sensors in the card's settings",
+    missing_one: "Package sensor not found",
+    missing_other: "{count} package sensors not found",
+    wrong_one: "The selected sensor is not a package sensor",
+    wrong_other: "{count} selected sensors are not package sensors",
+    away: "The packages are not available right now",
     pickup_by: "Pick up by",
     estimated: "Estimated",
     show_code: "Show the pickup code",
@@ -1296,8 +1302,13 @@ var en_default = {
     layout_compact: "Compact",
     layout_line: "Line",
     title: "Title",
-    title_helper: "Left empty, the title shown is Packages. If a space is set as its content, the title is hidden.",
-    icon: "Icon",
+    title_helper: "Left empty, the title shown is {title}. If a space is set as its content, the title is hidden.",
+    icon_mode: "Icon",
+    icon_mode_auto: "Automatic",
+    icon_mode_custom: "Custom",
+    icon: "Custom icon",
+    icon_helper: "Left empty, no icon is shown",
+    icon_color: "Colour the icon by state",
     statuses: "Statuses to show",
     statuses_helper: "Only packages with one of these statuses are listed. With none chosen, all of them are.",
     direction: "Direction",
@@ -1321,14 +1332,14 @@ var en_default = {
     show_sensors: "Show the package sensors' status when there's nothing to list",
     show_sensors_helper: "Each package sensor, and when it last checked for packages. A sensor that doesn't answer is always shown as a warning, whether there are packages or not.",
     wrap_text: "Wrap long texts",
-    wrap_text_helper: "When this is off, overlong texts are cut short instead of wrapping.",
+    wrap_text_helper: "When this is off, overlong texts are cut short instead of wrapping",
     pickup_code: "Pickup code",
     pickup_code_helper: "The code the package can be picked up with. It must be turned on in the integration's settings too.",
     pickup_code_hidden: "Never shown",
     pickup_code_always: "Always shown",
     pickup_code_toggle: "Revealed when clicked",
     tracking_link: "Package tracking",
-    tracking_link_helper: "A click on what opens the official package tracking page.",
+    tracking_link_helper: "A click on what opens the official package tracking page",
     tracking_link_row: "The whole row",
     tracking_link_number: "The shipment number",
     tracking_link_none: "Nothing"
@@ -1375,8 +1386,12 @@ var fi_default = {
     checked: "tarkistettu",
     just_now: "juuri nyt",
     unavailable: "ei k\xE4ytett\xE4viss\xE4",
-    no_entity: "Entiteetti\xE4 ei ole:",
-    no_entities: "Ei viel\xE4 pakettiantureita. Lis\xE4\xE4 anturi kortin asetuksista.",
+    no_entities: "Lis\xE4\xE4 pakettianturit kortin asetuksista",
+    missing_one: "Pakettianturia ei l\xF6ydy",
+    missing_other: "{count} pakettianturia ei l\xF6ydy",
+    wrong_one: "Valittu anturi ei ole pakettianturi",
+    wrong_other: "{count} valituista antureista ei ole pakettiantureita",
+    away: "Pakettien tiedot eiv\xE4t ole juuri nyt saatavilla",
     pickup_by: "Nouda viimeist\xE4\xE4n",
     estimated: "Arvio",
     show_code: "N\xE4yt\xE4 noutokoodi",
@@ -1407,8 +1422,13 @@ var fi_default = {
     layout_compact: "Tiivis",
     layout_line: "Rivi",
     title: "Otsikko",
-    title_helper: "Tyhj\xE4ksi j\xE4tettyn\xE4 otsikkona n\xE4ytet\xE4\xE4n Paketit. Jos sis\xE4ll\xF6ksi asetetaan v\xE4lily\xF6nti, otsikko piilotetaan.",
-    icon: "Kuvake",
+    title_helper: "Tyhj\xE4ksi j\xE4tettyn\xE4 otsikkona n\xE4ytet\xE4\xE4n {title}. Jos sis\xE4ll\xF6ksi asetetaan v\xE4lily\xF6nti, otsikko piilotetaan.",
+    icon_mode: "Kuvake",
+    icon_mode_auto: "Automaattinen",
+    icon_mode_custom: "Oma",
+    icon: "Oma kuvake",
+    icon_helper: "Tyhj\xE4ksi j\xE4tettyn\xE4 kuvaketta ei n\xE4ytet\xE4",
+    icon_color: "V\xE4rit\xE4 kuvake tilan mukaan",
     statuses: "N\xE4ytett\xE4v\xE4t tilat",
     statuses_helper: "Listalla n\xE4ytet\xE4\xE4n vain paketit, joilla on jokin n\xE4ist\xE4 tiloista. Jos mit\xE4\xE4n ei ole valittu, n\xE4ytet\xE4\xE4n kaikki.",
     direction: "Suunta",
@@ -1432,14 +1452,14 @@ var fi_default = {
     show_sensors: "N\xE4yt\xE4 pakettianturien tila, kun paketteja ei ole",
     show_sensors_helper: "Jokainen pakettianturi, ja milloin se viimeksi tarkisti paketit. Anturi, joka ei vastaa, n\xE4ytet\xE4\xE4n varoituksena aina, oli paketteja tai ei.",
     wrap_text: "Rivit\xE4 pitk\xE4t tekstit",
-    wrap_text_helper: "Kun asetus on pois p\xE4\xE4lt\xE4, ylipitk\xE4t tekstit lyhennet\xE4\xE4n rivitt\xE4misen sijaan.",
+    wrap_text_helper: "Kun asetus on pois p\xE4\xE4lt\xE4, ylipitk\xE4t tekstit lyhennet\xE4\xE4n rivitt\xE4misen sijaan",
     pickup_code: "Noutokoodi",
     pickup_code_helper: "Koodi, jolla paketin voi noutaa. Oltava p\xE4\xE4ll\xE4 my\xF6s integraation asetuksissa.",
     pickup_code_hidden: "Ei n\xE4ytet\xE4",
     pickup_code_always: "N\xE4ytet\xE4\xE4n aina",
     pickup_code_toggle: "Paljastuu napsauttamalla",
     tracking_link: "L\xE4hetyksen seuranta",
-    tracking_link_helper: "Mist\xE4 napsauttamalla virallinen l\xE4hetyksen seuranta avautuu.",
+    tracking_link_helper: "Mist\xE4 napsauttamalla virallinen l\xE4hetyksen seuranta avautuu",
     tracking_link_row: "Koko rivilt\xE4",
     tracking_link_number: "L\xE4hetystunnuksesta",
     tracking_link_none: "Ei mist\xE4\xE4n"
@@ -1504,9 +1524,17 @@ function browserLanguage() {
   return document.documentElement.lang || navigator.language || "en";
 }
 
+// src/types.ts
+var ICON_MODES = ["auto", "custom"];
+function iconModeOf(config) {
+  return config.icon_mode ?? (config.icon ? "custom" : "auto");
+}
+
 // src/editor.ts
 var DEFAULTS = {
   layout: "full",
+  icon_mode: ICON_MODES[0],
+  icon_color: true,
   show_progress: true,
   show_pickup: true,
   show_details: false,
@@ -1550,15 +1578,17 @@ function schema(hass, config, text) {
   const full = layout === "full";
   const headed = layout !== "line";
   const listed = full || layout === "compact";
+  const custom = iconModeOf(config) === "custom";
   const direction = config.direction ?? "all";
   const held = heightStyle(config, "grid") !== "";
   const number = (name) => ({ name, selector: { number: { min: 1, max: 50, step: 1, mode: "box" } } });
   return [
     layoutField(LAYOUTS, text),
-    ...headed ? [
-      { name: "title", selector: { text: {} } },
-      { name: "icon", selector: { icon: {} } }
-    ] : [],
+    ...headed ? [{ name: "title", selector: { text: {} } }] : [],
+    dropdown("icon_mode", ICON_MODES, text),
+    ...custom ? [{ name: "icon", selector: { icon: {} } }] : [],
+    // Without an icon there is nothing to colour.
+    ...custom && !config.icon ? [] : [toggle("icon_color")],
     {
       name: "entity",
       required: true,
@@ -1604,7 +1634,7 @@ var PackageTrackerCardEditor = class extends i4 {
     return b2`
             <ha-form
                 .hass=${this.hass}
-                .data=${{ ...DEFAULTS, list_rows: DEFAULT_LIST_ROWS, ...this.config, entity, statuses, shown: shownParts(this.config), ...link }}
+                .data=${{ ...DEFAULTS, list_rows: DEFAULT_LIST_ROWS, ...this.config, icon_mode: iconModeOf(this.config), entity, statuses, shown: shownParts(this.config), ...link }}
                 .schema=${schema(this.hass, this.config, (key) => this.text(key))}
                 .computeLabel=${(entry) => this.text(`editor.${entry.name}`)}
                 .computeHelper=${(entry) => this.helper(entry.name)}
@@ -1624,6 +1654,9 @@ var PackageTrackerCardEditor = class extends i4 {
       delete config.statuses;
     } else {
       config.statuses = statuses;
+    }
+    if (config.icon_mode === ICON_MODES[0]) {
+      delete config.icon;
     }
     if (config.list_rows === DEFAULT_LIST_ROWS) {
       delete config.list_rows;
@@ -1645,7 +1678,7 @@ var PackageTrackerCardEditor = class extends i4 {
     return translate(this.language(), key);
   }
   helper(name) {
-    return helperOf((key) => this.text(key), name);
+    return helperOf((key) => this.text(key), name, this.text("common.title"));
   }
   language() {
     return this.hass?.locale?.language ?? this.hass?.language ?? browserLanguage();
@@ -1727,10 +1760,10 @@ function markFade(part) {
 }
 var onScroll = (event) => markFade(event.currentTarget);
 var ScrollFade = class {
-  constructor(host, parts, indicator) {
+  constructor(host, parts, hidesBar = () => false) {
     this.host = host;
     this.parts = parts;
-    this.indicator = indicator;
+    this.hidesBar = hidesBar;
     /** Each followed part with the children whose size it watches. */
     this.followed = /* @__PURE__ */ new Map();
     this.resized = typeof ResizeObserver === "undefined" ? void 0 : new ResizeObserver((entries) => {
@@ -1759,8 +1792,8 @@ var ScrollFade = class {
     }
   }
   follow() {
-    const indicator = this.indicator();
-    const now = new Set(indicator === "scrollbar" ? [] : this.parts());
+    const hidesBar = this.hidesBar();
+    const now = new Set(this.parts());
     for (const part of [...this.followed.keys()]) {
       if (!now.has(part)) {
         this.forget(part);
@@ -1772,7 +1805,7 @@ var ScrollFade = class {
         this.resized?.observe(part);
       }
       part.classList.add("fades");
-      part.classList.toggle("scroll-hidden", indicator === "fade");
+      part.classList.toggle("scroll-hidden", hidesBar);
       const before = this.followed.get(part) ?? [];
       const children = [...part.children];
       before.filter((child) => !children.includes(child)).forEach((child) => this.resized?.unobserve(child));
@@ -2034,6 +2067,205 @@ function measureLine(root, drawn) {
   const rest = empty(long) || !cut(long) ? "words" : !empty(short) && !cut(short) ? "icons" : "none";
   return { rest, label };
 }
+var PROBLEM_ICONS = {
+  /** Nothing has been chosen in the card's settings yet. */
+  setup: "mdi:cog-outline",
+  /** What is chosen doesn't exist, or the card can't draw it. */
+  missing: "mdi:help-circle-outline",
+  /** It exists, but has no data right now. */
+  unavailable: "mdi:cloud-off-outline"
+};
+var IDS_GAP_PX = 6;
+var IDS_EDGE_PX = 8;
+var lookMessage = /* @__PURE__ */ (() => i`
+    .look-message {
+        flex: none;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+        font-size: 13px;
+        line-height: 18px;
+        color: var(--secondary-text-color);
+        --mdc-icon-size: 20px;
+    }
+
+    .look-message > ha-icon {
+        flex: none;
+        display: flex;
+    }
+
+    .look-message-text {
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
+
+    .look-header + .look-message:not(.look-middle) {
+        margin-top: 8px;
+    }
+
+    .look-message.look-middle {
+        flex: 1 1 auto;
+        box-sizing: border-box;
+        justify-content: center;
+        text-align: center;
+    }
+
+    .look-message.look-middle:not(.look-beside) {
+        flex-direction: column;
+        gap: 6px;
+        --mdc-icon-size: 24px;
+    }
+
+    .look-plot > .look-message.look-middle {
+        position: absolute;
+        inset: 0;
+        padding: 0 12px;
+    }
+
+    /* Beside its icon the text has one line, and the button after it stays whole. */
+    .look-message.look-beside .look-message-text {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+    }
+
+    .look-message.look-beside .look-message-words {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    /* A 24 px target that leaves the line 18 px high. */
+    .look-ids-button {
+        flex: none;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        box-sizing: border-box;
+        width: 24px;
+        height: 24px;
+        margin: -3px 0;
+        padding: 0;
+        border: 0;
+        border-radius: 50%;
+        vertical-align: middle;
+        line-height: 0;
+        background: none;
+        color: inherit;
+        cursor: pointer;
+        --mdc-icon-size: 16px;
+    }
+
+    .look-ids-button ha-icon {
+        display: flex;
+    }
+
+    .look-ids-button.look-pinned {
+        background: color-mix(in srgb, var(--secondary-text-color) 16%, transparent);
+    }
+
+    .look-ids-button:focus-visible {
+        outline: 2px solid var(--primary-color);
+    }
+
+    @media (hover: hover) {
+        .look-ids-button:hover {
+            background: color-mix(in srgb, var(--secondary-text-color) 16%, transparent);
+        }
+    }
+
+    /* The tooltip's box, in the top layer, where no card clips it. */
+    .look-ids {
+        position: fixed;
+        inset: auto;
+        margin: 0;
+        box-sizing: border-box;
+        max-width: calc(100vw - 16px);
+        padding: 6px 8px;
+        border-radius: 8px;
+        border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.25));
+        background: var(--card-background-color, #fff);
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+        color: var(--primary-text-color);
+        font-size: 11px;
+        line-height: 15px;
+        text-align: start;
+        overflow-wrap: anywhere;
+        user-select: text;
+    }
+`)();
+var shownIds;
+function hideIds() {
+  shownIds?.togglePopover(false);
+}
+function showIds(button) {
+  const popup = button.nextElementSibling;
+  popup.togglePopover(true);
+  const at = button.getBoundingClientRect();
+  const { offsetWidth: width, offsetHeight: height } = popup;
+  const left = Math.min(at.left + at.width / 2 - width / 2, window.innerWidth - width - IDS_EDGE_PX);
+  const above = at.top - IDS_GAP_PX - height;
+  popup.style.left = `${Math.max(left, IDS_EDGE_PX)}px`;
+  popup.style.top = `${above >= IDS_EDGE_PX ? above : at.bottom + IDS_GAP_PX}px`;
+  shownIds = popup;
+  window.addEventListener("scroll", hideIds, true);
+}
+function enterIds(event) {
+  const button = event.currentTarget;
+  button.popoverTargetElement = button.nextElementSibling;
+  if (event.pointerType === "mouse" && !button.classList.contains("look-pinned")) showIds(button);
+}
+function leaveIds(event) {
+  const button = event.currentTarget;
+  if (event.pointerType === "mouse" && !button.classList.contains("look-pinned")) {
+    button.nextElementSibling.togglePopover(false);
+  }
+}
+function pinIds(event) {
+  event.preventDefault();
+  event.stopPropagation();
+  const button = event.currentTarget;
+  if (button.classList.toggle("look-pinned")) showIds(button);
+  else button.nextElementSibling.togglePopover(false);
+}
+function closingIds(event) {
+  if (event.newState !== "closed") return;
+  const popup = event.currentTarget;
+  popup.previousElementSibling?.classList.remove("look-pinned");
+  if (shownIds === popup) {
+    shownIds = void 0;
+    window.removeEventListener("scroll", hideIds, true);
+  }
+}
+function idsInfo(ids) {
+  return b2`<button
+            class="look-ids-button"
+            type="button"
+            aria-label=${ids.join(", ")}
+            @pointerenter=${enterIds}
+            @pointerleave=${leaveIds}
+            @click=${pinIds}
+        >
+            <ha-icon icon="mdi:information-outline"></ha-icon>
+        </button>
+        <div class="look-ids" popover="auto" @beforetoggle=${closingIds} @click=${(event) => event.stopPropagation()}>
+            ${ids.map((id) => b2`<div>${id}</div>`)}
+        </div>`;
+}
+function message(classes, icon, text, ids) {
+  return b2`<div class="look-message ${classes}">
+        <ha-icon icon=${icon}></ha-icon>
+        <div class="look-message-text">
+            <span class="look-message-words" title=${classes.includes("look-beside") ? text : A}>${text}</span>
+            ${ids.length ? idsInfo(ids) : A}
+        </div>
+    </div>`;
+}
+function problem(kind, text, { ids = [], beside = false } = {}) {
+  return message(beside ? "look-middle look-beside" : "look-middle", PROBLEM_ICONS[kind], text, ids);
+}
 var DIALOG_MIN_PX = 320;
 var DIALOG_EDGE_PX = 8;
 var lookDialog = /* @__PURE__ */ (() => i`
@@ -2158,19 +2390,43 @@ function packagesOf(hass, entity) {
   return [...found.values()];
 }
 var lastDropped = 0;
+function reasonOf(state) {
+  if (!state) {
+    return "missing";
+  }
+  if (state.state === "unavailable") {
+    return "unavailable";
+  }
+  if (Array.isArray(state.attributes.packages)) {
+    return void 0;
+  }
+  return state.state === "unknown" ? "unavailable" : "wrong";
+}
+function troublesOf(hass, entity) {
+  const ids = [...new Set(entities(entity))];
+  return ["missing", "wrong", "unavailable"].map((reason) => ({ reason, ids: ids.filter((id) => reasonOf(hass.states[id]) === reason) })).filter((trouble) => trouble.ids.length > 0);
+}
+var formatters = /* @__PURE__ */ new Map();
+function formatter(Kind, language, options) {
+  const key = `${Kind.name} ${language} ${JSON.stringify(options)}`;
+  const kept = formatters.get(key) ?? new Kind(language, options);
+  formatters.set(key, kept);
+  return kept;
+}
 function sensorsOf(hass, entity) {
-  const sensors = entities(entity).map((id) => {
+  const shown = entities(entity).filter((id) => [void 0, "unavailable"].includes(reasonOf(hass.states[id])));
+  const sensors = shown.map((id) => {
     const state = hass.states[id];
     const name = state && hass.formatEntityName?.(state, [{ type: "device" }, { type: "entity" }]) || state?.attributes?.friendly_name;
     const checked = state?.attributes?.last_checked;
     const deviceId = hass.entities?.[id]?.device_id;
     const device = deviceId ? hass.devices?.[deviceId] : void 0;
     const carrier = device && !device.name_by_user ? device.manufacturer : void 0;
-    const full = typeof name === "string" && name !== "" ? name : id;
+    const full = typeof name === "string" && name !== "" ? name : id.slice(id.indexOf(".") + 1).replaceAll("_", " ");
     return {
       name: full,
       short: carrier || full,
-      available: !!state && state.state !== "unavailable",
+      available: !reasonOf(state),
       checked: typeof checked === "string" && !Number.isNaN(Date.parse(checked)) ? checked : void 0
     };
   });
@@ -2183,7 +2439,7 @@ function since(iso, language, now = Date.now()) {
   if (!(minutes >= 1)) {
     return void 0;
   }
-  const format = (value, unit) => new Intl.NumberFormat(language, { style: "unit", unit, unitDisplay: "short" }).format(value);
+  const format = (value, unit) => formatter(Intl.NumberFormat, language, { style: "unit", unit, unitDisplay: "short" }).format(value);
   if (minutes < 60) {
     return format(minutes, "minute");
   }
@@ -2195,7 +2451,7 @@ function ago(iso, language, now = Date.now()) {
   if (!(minutes >= 1)) {
     return void 0;
   }
-  const format = new Intl.RelativeTimeFormat(language, { numeric: "always", style: "short" });
+  const format = formatter(Intl.RelativeTimeFormat, language, { numeric: "always", style: "short" });
   if (minutes < 60) {
     return format.format(-minutes, "minute");
   }
@@ -2263,9 +2519,6 @@ function textOf(value) {
 function isRecord(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-function missingEntities(hass, entity) {
-  return entities(entity).filter((id) => hass.states[id] === void 0);
-}
 function withStatuses(packages, statuses) {
   return statuses && statuses.length > 0 ? packages.filter((item) => statuses.includes(item.status)) : packages;
 }
@@ -2317,14 +2570,14 @@ function momentOf(date) {
   return at && !Number.isNaN(at.getTime()) ? { at, timed: true } : void 0;
 }
 function clock(at, style) {
-  return new Intl.DateTimeFormat(style.language, { hour: "numeric", minute: "2-digit", hour12: style.hour12 }).format(at);
+  return formatter(Intl.DateTimeFormat, style.language, { hour: "numeric", minute: "2-digit", hour12: style.hour12 }).format(at);
 }
 function formatDateTime(date, style) {
   const moment2 = momentOf(date);
   if (!moment2) {
     return "";
   }
-  const day = new Intl.DateTimeFormat(style.language, { day: "numeric", month: "numeric", year: "numeric" }).format(moment2.at);
+  const day = formatter(Intl.DateTimeFormat, style.language, { day: "numeric", month: "numeric", year: "numeric" }).format(moment2.at);
   return moment2.timed ? `${day} ${clock(moment2.at, style)}` : day;
 }
 function stepsOf(status) {
@@ -2338,12 +2591,12 @@ function formatShort(date, style, now = Date.now()) {
   if (moment2.timed && moment2.at.toDateString() === new Date(now).toDateString()) {
     return clock(moment2.at, style);
   }
-  return new Intl.DateTimeFormat(style.language, { day: "numeric", month: "numeric" }).format(moment2.at);
+  return formatter(Intl.DateTimeFormat, style.language, { day: "numeric", month: "numeric" }).format(moment2.at);
 }
 function formatShortDay(date, style, now = Date.now()) {
   const moment2 = momentOf(date);
   if (moment2 && !moment2.timed && moment2.at.toDateString() === new Date(now).toDateString()) {
-    return new Intl.RelativeTimeFormat(style.language, { numeric: "auto" }).format(0, "day");
+    return formatter(Intl.RelativeTimeFormat, style.language, { numeric: "auto" }).format(0, "day");
   }
   return formatShort(date, style, now);
 }
@@ -2375,9 +2628,9 @@ function formatDay(date, style, now = Date.now()) {
   const midnight = (at) => new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime();
   const days = Math.round((midnight(moment2.at) - midnight(new Date(now))) / 864e5);
   if (Math.abs(days) <= 1) {
-    return new Intl.RelativeTimeFormat(style.language, { numeric: "auto" }).format(days, "day");
+    return formatter(Intl.RelativeTimeFormat, style.language, { numeric: "auto" }).format(days, "day");
   }
-  return new Intl.DateTimeFormat(style.language, { weekday: "short", day: "numeric", month: "numeric" }).format(moment2.at);
+  return formatter(Intl.DateTimeFormat, style.language, { weekday: "short", day: "numeric", month: "numeric" }).format(moment2.at);
 }
 function nameOf(item) {
   return (isOutgoing(item) ? item.recipient : item.origin) || item.origin_city || item.source || item.shipment_number;
@@ -4071,6 +4324,8 @@ var HEADLINE_ICONS = {
   moving: "mdi:truck-delivery",
   none: "mdi:package-variant-closed"
 };
+var UNSHOWN_ICON = "mdi:help-circle-outline";
+var DOWN_ICON = "mdi:cloud-off-outline";
 var registry = window;
 registry.customCards = registry.customCards ?? [];
 registry.customCards.push({
@@ -4110,7 +4365,7 @@ var PackageTrackerCard = class extends i4 {
     new ScrollFade(
       this,
       () => this.renderRoot.querySelectorAll(".list"),
-      () => this.config?.hide_scrollbar ? "fade" : "both"
+      () => this.config?.hide_scrollbar === true
     );
   }
   static getConfigElement() {
@@ -4131,7 +4386,7 @@ var PackageTrackerCard = class extends i4 {
     const badDirection = config?.direction != null && !["all", "incoming", "outgoing"].includes(config.direction);
     const badCode = config?.pickup_code != null && !["hidden", "always", "toggle"].includes(config.pickup_code);
     const badLayout = config?.layout != null && !LAYOUTS.includes(config.layout);
-    const badTypes = config?.hide_scrollbar != null && typeof config.hide_scrollbar !== "boolean" || config?.title != null && typeof config.title !== "string" || config?.icon != null && typeof config.icon !== "string";
+    const badTypes = config?.hide_scrollbar != null && typeof config.hide_scrollbar !== "boolean" || config?.title != null && typeof config.title !== "string" || config?.icon != null && typeof config.icon !== "string" || config?.icon_color != null && typeof config.icon_color !== "boolean" || config?.icon_mode != null && !ICON_MODES.includes(config.icon_mode);
     if (noEntity || badCount || badStatuses || badLink || badDirection || badCode || badLayout || badTypes) {
       throw new Error(translate(browserLanguage(), "common.invalid_configuration"));
     }
@@ -4166,15 +4421,15 @@ var PackageTrackerCard = class extends i4 {
     return layout === "overview" ? Math.ceil(rowsHeight(this.overviewRows() ?? OVERVIEW_MIN_ROWS) / 50) : cardSize(this.sized());
   }
   /**
-   * In a sections view the card takes a whole section by default and is never narrower than three quarters of one. With
+   * In a sections view the card takes a whole section by default, never more, and no less than three quarters of one. With
    * no rows or height of its own it follows its content, which the layout tab calls automatic.
    */
   getGridOptions() {
     if (this.layoutOf() === "line") {
-      return { columns: 12, min_columns: 6, rows: 1, min_rows: 1, max_rows: 1 };
+      return { columns: 12, min_columns: 6, max_columns: 12, rows: 1, min_rows: 1, max_rows: 1 };
     }
     const rows = gridRows(this.config ?? {});
-    return { columns: 12, min_columns: 9, min_rows: MIN_ROWS, ...rows === void 0 ? {} : { rows } };
+    return { columns: 12, min_columns: 9, max_columns: 12, min_rows: MIN_ROWS, ...rows === void 0 ? {} : { rows } };
   }
   /**
    * The rows `overview` is held to, by the layout tab, `rows` or `height`, or nothing while it follows its content. A
@@ -4352,8 +4607,7 @@ var PackageTrackerCard = class extends i4 {
       const style = getComputedStyle(card);
       const foot = px(style.paddingBottom) + px(style.borderBottomWidth);
       if (!list) {
-        const end = card.lastElementChild?.getBoundingClientRect().bottom ?? box.top;
-        card.style.minHeight = `${wholeRows(end - box.top + foot - SLACK_PX2)}px`;
+        this.fillEmpty(card);
       } else {
         const rest = list.getBoundingClientRect().top - box.top + foot;
         const fill = filledHeights(rest, natural, listHeight(this.sized()));
@@ -4425,8 +4679,7 @@ var PackageTrackerCard = class extends i4 {
     const style = getComputedStyle(card);
     const foot = px(style.paddingBottom) + px(style.borderBottomWidth);
     if (!list) {
-      const end = card.lastElementChild?.getBoundingClientRect().bottom ?? box.top;
-      card.style.minHeight = `${wholeRows(end - box.top + foot - SLACK_PX2)}px`;
+      this.fillEmpty(card);
       return;
     }
     const listBox = list.getBoundingClientRect();
@@ -4438,6 +4691,11 @@ var PackageTrackerCard = class extends i4 {
     } else {
       list.style.maxHeight = `${fill.list}px`;
     }
+  }
+  /** Without a list the card is whole rows too, measured without the height it was given, as a problem's text fills that. */
+  fillEmpty(card) {
+    card.style.minHeight = "";
+    card.style.minHeight = `${wholeRows(card.getBoundingClientRect().height - SLACK_PX2)}px`;
   }
   shouldUpdate(changed) {
     if (!this.config || !this.observing || [...changed.keys()].some((key) => key !== "hass")) {
@@ -4462,20 +4720,15 @@ var PackageTrackerCard = class extends i4 {
       this.dots && "dots",
       this.shortTime && "short-time"
     ].filter(Boolean).join(" ");
-    if (entities(this.config.entity).length === 0) {
-      return b2`<ha-card class=${classes} style=${this.cardStyle()}>
-                ${this.header([])}
-                <div class="message">${this.text("common.no_entities")}</div>
-            </ha-card>`;
-    }
-    const missing = missingEntities(this.hass, this.config.entity);
-    if (missing.length === entities(this.config.entity).length) {
-      return b2`<ha-card class=${classes} style=${this.cardStyle()}>
-                ${this.header([])}
-                <div class="message">${this.text("common.no_entity")} ${missing.join(", ")}</div>
-            </ha-card>`;
-    }
     const layout = this.layoutOf();
+    const trouble = this.wholeTrouble(layout === "line");
+    if (trouble && layout === "line") {
+      return b2`<ha-card class="look-line">${trouble}</ha-card>`;
+    }
+    if (trouble) {
+      const style = layout === "overview" ? this.overviewStyle(OVERVIEW_MIN_ROWS) : this.cardStyle();
+      return b2`<ha-card class=${classes} style=${style}>${this.header()} ${trouble}</ha-card>`;
+    }
     if (layout === "overview") {
       return this.renderOverview(classes);
     }
@@ -4486,11 +4739,13 @@ var PackageTrackerCard = class extends i4 {
       return this.renderLine();
     }
     const packages = this.shown(this.hass, this.config);
+    const chosen = this.chosen(this.hass, this.config);
     const sensors = sensorsOf(this.hass, this.config.entity);
     const named = packages.length === 0 && this.config.show_sensors !== false ? sensors : sensors.filter((sensor) => !sensor.available);
     return b2`
             <ha-card class=${classes} style=${this.cardStyle()}>
-                ${this.header(this.chosen(this.hass, this.config))} ${packages.length ? A : this.nothingMoving(named.length === 0)}
+                ${this.header(headlineOf(chosen), chosen)} ${this.unshown().map((found) => this.troubleLine(found))}
+                ${packages.length ? A : this.nothingMoving(named.length === 0)}
                 ${named.length ? b2`<div class="sensors ${packages.length ? "" : "alone"}">${named.map((sensor) => this.chip(sensor))}</div>` : A}
                 ${packages.length ? b2`<div class="list look-scroll">
                               ${c4(
@@ -4521,32 +4776,89 @@ var PackageTrackerCard = class extends i4 {
   cardStyle() {
     return heightStyle(this.config ?? {}, this.layout) || `--pt-list: ${listHeight(this.sized())}px`;
   }
+  /** The height `overview` is held to, or the rows its content takes. */
+  overviewStyle(rows) {
+    return heightStyle(this.config ?? {}, this.layout) || `height: ${rowsHeight(rows)}px`;
+  }
+  /** Why the card has nothing at all to show, or nothing when at least one of its sensors answers. */
+  wholeTrouble(beside) {
+    const given = new Set(entities(this.config.entity)).size;
+    if (given === 0) {
+      return problem("setup", this.text("common.no_entities"), { beside });
+    }
+    const troubles = troublesOf(this.hass, this.config.entity);
+    if (troubles.reduce((count, trouble) => count + trouble.ids.length, 0) < given) {
+      return void 0;
+    }
+    const [first] = troubles;
+    return first.reason === "unavailable" ? problem("unavailable", this.text("common.away"), { beside }) : problem("missing", this.troubleText(first), { ids: first.ids, beside });
+  }
+  /** The sensors that are missing or of the wrong kind while others answer. One that is unavailable has its own pill. */
+  unshown() {
+    return troublesOf(this.hass, this.config.entity).filter((trouble) => trouble.reason !== "unavailable");
+  }
+  troubleText({ reason, ids }) {
+    return this.plural(`common.${reason}`, ids.length);
+  }
+  troubleLine(trouble) {
+    return b2`<div class="look-message">
+            <ha-icon icon=${UNSHOWN_ICON}></ha-icon>
+            <div class="look-message-text">
+                <span class="look-message-words">${this.troubleText(trouble)}</span> ${idsInfo(trouble.ids)}
+            </div>
+        </div>`;
+  }
+  /** The tooltip of an icon that tells of them where there is no room for a line and its info button. */
+  troubleTitle(trouble) {
+    return `${this.troubleText(trouble)}
+${trouble.ids.join(", ")}`;
+  }
+  /**
+   * The icon of the most pressing thing, or the user's own, in that thing's colour unless the user has turned it off.
+   */
+  headerIcon(headline) {
+    const { icon, icon_color: color } = this.config;
+    const custom = iconModeOf(this.config) === "custom";
+    if (custom && !icon) {
+      return A;
+    }
+    const tone = headline && color !== false ? `tone-${headline.kind}` : "";
+    return b2`<span class="look-disc ${tone}"
+            ><ha-icon icon=${custom ? icon : HEADLINE_ICONS[headline?.kind ?? "none"]}></ha-icon
+        ></span>`;
+  }
   /**
    * The header row: the icon, the title, and at its right how many packages are on their way in each direction the card
-   * lists. A title of only spaces is none.
+   * lists. A title of only spaces is none. Without a headline the card has a problem to tell, and the row is the icon and
+   * the title alone, or left out when the card has neither.
    */
-  header(chosen, down = []) {
+  header(headline, chosen = [], alert = A) {
     const given = this.config?.title ?? this.text("common.title");
     const title = given.trim() ? given : "";
-    const icon = this.config?.icon;
+    const icon = this.headerIcon(headline);
+    if (!headline && !title && icon === A) {
+      return A;
+    }
     const direction = this.config?.direction ?? "all";
     const moving = chosen.filter((item) => !FINISHED.includes(item.status));
     const incoming = moving.filter((item) => !isOutgoing(item)).length;
     const outgoing = moving.length - incoming;
     return b2`<div class="look-header">
-            ${icon ? b2`<span class="look-disc"><ha-icon icon=${icon}></ha-icon></span>` : A}
+            ${icon}
             <span class="look-title" title=${title || A}>${title}</span>
-            ${this.config && entities(this.config.entity).length ? b2`<span class="counts">
-                          ${down.length ? this.downPill(down) : A}
+            ${headline ? b2`<span class="counts">
+                          ${alert}
                           ${direction === "outgoing" ? A : this.count("mdi:arrow-down", incoming, "common.incoming_moving", direction === "all" ? "incoming" : "")}
                           ${direction === "incoming" ? A : this.count("mdi:arrow-up", outgoing, "common.outgoing_moving", direction === "all" ? "sent" : "")}
                       </span>` : A}
         </div>`;
   }
-  /** The sensors that don't answer, as an icon in the header where the card has no other place to say it. */
-  downPill(down) {
-    const text = this.text("layout.down").replace("{names}", down.map((sensor) => sensor.short).join(", "));
-    return b2`<span class="pill down" title=${text} aria-label=${text}><ha-icon icon="mdi:cloud-off-outline"></ha-icon></span>`;
+  /** The sensors that can't be shown, as one icon in the header where the card has no other place to say it. */
+  alertPill(icon, text) {
+    return b2`<span class="pill down" title=${text} aria-label=${text}><ha-icon icon=${icon}></ha-icon></span>`;
+  }
+  downText(down) {
+    return this.text("layout.down").replace("{names}", down.map((sensor) => sensor.short).join(", "));
   }
   /** A count in the header, in the colour of its direction's packages while the card lists both. */
   count(icon, count, key, tone) {
@@ -4591,11 +4903,14 @@ var PackageTrackerCard = class extends i4 {
     const single = listed.length ? void 0 : ready[0];
     const sensors = sensorsOf(this.hass, config.entity);
     const named = chosen.length ? [] : config.show_sensors === false ? sensors.filter((sensor) => !sensor.available) : [...sensors.filter((sensor) => !sensor.available), ...sensors.filter((sensor) => sensor.available)];
+    const down = headline.kind === "ready" ? sensors.filter((sensor) => !sensor.available) : [];
+    const alerts = [...down.length ? [this.downText(down)] : [], ...this.unshown().map((trouble) => this.troubleTitle(trouble))];
+    const alert = alerts.length ? this.alertPill(down.length ? DOWN_ICON : UNSHOWN_ICON, alerts.join("\n")) : A;
     const anyQr = this.codeShown() && ready.some((item) => item.pickup_qr);
-    const style = `${heightStyle(config, this.layout) || `height: ${rowsHeight(size.rows)}px`}; --pt-columns: ${columns}; --pt-spread: ${size.spread}px`;
+    const style = `${this.overviewStyle(size.rows)}; --pt-columns: ${columns}; --pt-spread: ${size.spread}px`;
     return b2`
             <ha-card class="${classes} overview ${this.overviewShort ? "short" : ""}" style=${style}>
-                ${this.header(chosen, headline.kind === "ready" ? sensors.filter((sensor) => !sensor.available) : [])}
+                ${this.header(headline, chosen, alert)}
                 <div class="headline tone-${headline.kind} ${listed.length ? "listed" : ""}">
                     ${headline.count ? b2`<span class="headline-count">${headline.count}</span>` : b2`<span class="nothing-icon"><ha-icon icon=${HEADLINE_ICONS.none}></ha-icon></span>`}
                     <span class="headline-text">
@@ -4640,7 +4955,8 @@ var PackageTrackerCard = class extends i4 {
     const columns = ["18px minmax(0, 1fr) 58px", days ? "var(--pt-when, auto)" : "", button ? "28px" : ""].filter(Boolean).join(" ");
     return b2`
             <ha-card class="${classes} compact" style="${this.cardStyle()}; --pt-columns: ${columns}">
-                ${this.header(chosen)} ${chosen.length ? A : this.nothingMoving(named.length === 0)}
+                ${this.header(headlineOf(chosen), chosen)} ${this.unshown().map((trouble) => this.troubleLine(trouble))}
+                ${chosen.length ? A : this.nothingMoving(named.length === 0)}
                 ${named.length ? b2`<div class="sensors ${chosen.length ? "" : "alone"}">${named.map((sensor) => this.chip(sensor))}</div>` : A}
                 ${shown.length ? b2`<div class="list look-scroll rows">
                               ${c4(
@@ -4677,13 +4993,15 @@ var PackageTrackerCard = class extends i4 {
     }
     const down = sensorsOf(this.hass, config.entity).filter((sensor) => !sensor.available);
     if (down.length) {
-      const long = this.text("layout.down").replace("{names}", down.map((sensor) => sensor.short).join(", "));
-      parts.push({ tone: "down", icon: "mdi:cloud-off-outline", long });
+      parts.push({ tone: "down", icon: DOWN_ICON, long: this.downText(down) });
+    }
+    for (const trouble of this.unshown()) {
+      parts.push({ icon: UNSHOWN_ICON, title: this.troubleTitle(trouble) });
     }
     const what = this.headlineWhat(headline);
     return b2`
-            <ha-card class="as-line look-line tone-${headline.kind} look-fit-${this.lineFit.rest}">
-                <span class="look-disc"><ha-icon icon=${HEADLINE_ICONS[headline.kind]}></ha-icon></span>
+            <ha-card class="look-line tone-${headline.kind} look-fit-${this.lineFit.rest}">
+                ${this.headerIcon(headline)}
                 <span class="look-line-main line-main">${headline.count ? `${headline.count} ${what}` : what}</span>
                 ${lineRest(parts, this.lineFit)}
             </ha-card>
@@ -4722,7 +5040,7 @@ var PackageTrackerCard = class extends i4 {
     const sensors = sensorsOf(this.hass, this.config.entity);
     const down = sensors.filter((sensor) => !sensor.available);
     if (down.length && headline.kind !== "ready") {
-      const text2 = this.text("layout.down").replace("{names}", down.map((sensor) => sensor.short).join(", "));
+      const text2 = this.downText(down);
       return b2`<span class="headline-sub down name" title=${text2}>${text2}</span>`;
     }
     const first = headline.ready[0];
@@ -4847,7 +5165,7 @@ var PackageTrackerCard = class extends i4 {
   }
   shipment(item) {
     const moving = !FINISHED.includes(item.status);
-    const message = this.config?.show_latest_event_message !== false && moving && !!item.latest_event;
+    const message2 = this.config?.show_latest_event_message !== false && moving && !!item.latest_event;
     const link = this.config?.tracking_link ?? "row";
     const url = link === "none" ? void 0 : trackingUrl(item);
     const row = link === "row" && !!url;
@@ -4877,13 +5195,13 @@ var PackageTrackerCard = class extends i4 {
                     </span>
                 </div>
                 ${this.progress(item)} ${this.details(item)}
-                ${this.line("mdi:text-box", this.config?.show_latest_event_message, moving, [item.latest_event], message ? this.code(item) : A)}
+                ${this.line("mdi:text-box", this.config?.show_latest_event_message, moving, [item.latest_event], message2 ? this.code(item) : A)}
                 ${this.line("mdi:map-marker", this.config?.show_latest_event_location, moving, [item.latest_event_city])}
                 ${outgoing ? this.line("mdi:account-arrow-right", this.config?.show_origin, true, [item.recipient]) : this.line("mdi:arrow-up-bold-box", this.config?.show_origin, true, [
       sender,
       sender && item.shipment_date ? ` (${formatDateTime(item.shipment_date, this.dateStyle())})` : ""
     ])}
-                ${this.destination(item, !message)}
+                ${this.destination(item, !message2)}
             </div>
         `;
   }
@@ -5093,7 +5411,7 @@ var PackageTrackerCard = class extends i4 {
     return parts.length ? this.lineOf("mdi:weight-kilogram", parts.join(" \xB7 ")) : A;
   }
   number(value, digits) {
-    return new Intl.NumberFormat(this.language(), { maximumFractionDigits: digits }).format(value);
+    return formatter(Intl.NumberFormat, this.language(), { maximumFractionDigits: digits }).format(value);
   }
   /** A line of the package, left out when the configuration hides it or there is nothing to write. */
   line(icon, shown, relevant, parts, extra = A) {
@@ -5123,7 +5441,7 @@ var PackageTrackerCard = class extends i4 {
   /** "system" follows the browser's own locale, as Home Assistant itself does, not the language Home Assistant is in. */
   dateStyle() {
     const format = this.hass?.locale?.time_format;
-    const hour12 = format === "12" ? true : format === "24" ? false : format === "system" ? new Intl.DateTimeFormat(void 0, { hour: "numeric" }).resolvedOptions().hour12 : void 0;
+    const hour12 = format === "12" ? true : format === "24" ? false : format === "system" ? formatter(Intl.DateTimeFormat, void 0, { hour: "numeric" }).resolvedOptions().hour12 : void 0;
     return { language: this.language(), hour12 };
   }
   language() {
@@ -5133,6 +5451,7 @@ var PackageTrackerCard = class extends i4 {
     return [
       lookHeader,
       lookLine,
+      lookMessage,
       lookScroll,
       lookDialog,
       fadeStyles,
@@ -5241,14 +5560,6 @@ var PackageTrackerCard = class extends i4 {
                    card's top with. */
                 .sensors.alone {
                     margin-top: 12px;
-                }
-
-                .message {
-                    flex: none;
-                    margin-top: 8px;
-                    font-size: 13px;
-                    line-height: 20px;
-                    color: var(--secondary-text-color);
                 }
 
                 /* A row reaches past its text at both ends, for its hover: the list makes room for it at its start, and at its

@@ -7,11 +7,11 @@ import {
     formatShort,
     iconFor,
     isOutgoing,
-    missingEntities,
     packagesOf,
     shipmentOf,
     since,
     sortPackages,
+    troublesOf,
     withDirection,
 } from "../src/packages";
 import type { HomeAssistant } from "../src/hass";
@@ -52,7 +52,18 @@ describe("the sensors the card was given", () => {
     it("are passed over when one of them is missing, instead of throwing", () => {
         const state = hass({ "sensor.a": [shipment()] });
         expect(packagesOf(state, ["sensor.a", "sensor.gone"])).toHaveLength(1);
-        expect(missingEntities(state, ["sensor.a", "sensor.gone"])).toEqual(["sensor.gone"]);
+    });
+
+    it("that can't be shown are told apart by why, each once, what the user can mend first", () => {
+        const state = hass({ "sensor.a": [shipment()], "sensor.other": undefined, "sensor.down": undefined, "sensor.new": undefined });
+        state.states["sensor.down"]!.state = "unavailable";
+        state.states["sensor.new"]!.state = "unknown";
+        expect(troublesOf(state, ["sensor.down", "sensor.other", "sensor.gone", "sensor.a", "sensor.gone", "sensor.new"])).toEqual([
+            { reason: "missing", ids: ["sensor.gone"] },
+            { reason: "wrong", ids: ["sensor.other"] },
+            { reason: "unavailable", ids: ["sensor.down", "sensor.new"] },
+        ]);
+        expect(troublesOf(state, "sensor.a")).toEqual([]);
     });
 
     it("are passed over when a sensor carries no packages at all", () => {
