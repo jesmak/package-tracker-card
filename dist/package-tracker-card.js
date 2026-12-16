@@ -1852,8 +1852,9 @@ var lookScroll = /* @__PURE__ */ (() => i`
         overflow-y: auto;
         scrollbar-gutter: stable;
         scrollbar-color: auto;
-        margin-inline-end: calc((var(--look-pad, 16px) + var(--look-bar, 0px)) / -2);
-        padding-inline-end: max(0px, (var(--look-pad, 16px) - var(--look-bar, 0px)) / 2);
+        --look-before-bar: max(4px, (var(--look-pad, 16px) - var(--look-bar, 0px)) / 2);
+        margin-inline-end: calc(-1 * (var(--look-before-bar) + var(--look-bar, 0px)));
+        padding-inline-end: var(--look-before-bar);
     }
 
     .look-scroll::-webkit-scrollbar {
@@ -1896,9 +1897,11 @@ var lookLine = /* @__PURE__ */ (() => i`
     }
 
     /* A line inside a card of 56 px, rather than the card itself, has what the card's border leaves, or it runs past the
-       card's inside and its content sits below the middle. */
+       card's inside and its content sits below the middle. A panel view and some themes set the border's width to a 0
+       without a unit, which makes the sum invalid, so the least height fills the card where a line has no disc. */
     .look-line.look-line-inset {
         height: calc(56px - 2 * var(--ha-card-border-width, 1px));
+        min-height: min(56px, 100%);
     }
 
     .look-line-main {
@@ -2030,6 +2033,87 @@ function measureLine(root, drawn) {
   const short = root.querySelector(".look-rest-short");
   const rest = empty(long) || !cut(long) ? "words" : !empty(short) && !cut(short) ? "icons" : "none";
   return { rest, label };
+}
+var DIALOG_MIN_PX = 320;
+var DIALOG_EDGE_PX = 8;
+var lookDialog = /* @__PURE__ */ (() => i`
+    .look-dialog {
+        position: fixed;
+        inset: auto;
+        margin: 0;
+        box-sizing: border-box;
+        flex-direction: column;
+        /* The browser's own limit leaves a dialog narrower than its card in a narrow window. */
+        max-width: none;
+        max-height: min(70vh, 480px);
+        border: 1px solid var(--ha-card-border-color, var(--divider-color, #e0e0e0));
+        border-radius: var(--ha-card-border-radius, 12px);
+        background:
+            linear-gradient(
+                var(--ha-card-background, var(--card-background-color, #fff)),
+                var(--ha-card-background, var(--card-background-color, #fff))
+            ),
+            var(--primary-background-color, #fff);
+        color: var(--primary-text-color);
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+        animation: look-dialog-in var(--ha-animation-duration-normal, 250ms) ease;
+    }
+
+    .look-dialog[open] {
+        display: flex;
+    }
+
+    .look-dialog::backdrop {
+        background: rgba(0, 0, 0, 0.2);
+    }
+
+    /* A dialog over a whole card dims that card alone. The backdrop stays, clear, as it takes the clicks beside it. */
+    .look-dims {
+        position: relative;
+    }
+
+    .look-dims dialog::backdrop {
+        background: none;
+    }
+
+    .look-dims:has(dialog:modal)::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        z-index: 10;
+        border-radius: inherit;
+        background: rgba(0, 0, 0, 0.6);
+        animation: look-dim-in var(--ha-animation-duration-normal, 250ms) ease;
+    }
+
+    @keyframes look-dim-in {
+        from {
+            opacity: 0;
+        }
+    }
+
+    @keyframes look-dialog-in {
+        from {
+            opacity: 0;
+            transform: scale(0.97);
+        }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .look-dialog,
+        .look-dims:has(dialog:modal)::after {
+            animation: none;
+        }
+    }
+`)();
+function placeDialog(dialog, line) {
+  const box = line.getBoundingClientRect();
+  const width = Math.min(Math.max(box.width, DIALOG_MIN_PX), window.innerWidth - 2 * DIALOG_EDGE_PX);
+  dialog.style.width = `${width}px`;
+  dialog.style.left = `${Math.min(Math.max(box.left, DIALOG_EDGE_PX), window.innerWidth - width - DIALOG_EDGE_PX)}px`;
+  const height = dialog.offsetHeight;
+  const top = box.top + height <= window.innerHeight - DIALOG_EDGE_PX ? box.top : box.bottom - height;
+  dialog.style.top = `${Math.max(top, DIALOG_EDGE_PX)}px`;
 }
 
 // src/packages.ts
@@ -4006,8 +4090,23 @@ var PackageTrackerCard = class extends i4 {
     this.overviewShort = false;
     this.lineFit = { rest: "words", label: true };
     this.resizes = typeof ResizeObserver === "undefined" ? void 0 : new ResizeObserver(() => this.measureSoon());
+    this.dialogResizes = typeof ResizeObserver === "undefined" ? void 0 : new ResizeObserver(() => this.placeQr());
     /** Whether the card's size is followed, until it leaves the page. */
     this.observing = false;
+    /** Over the card, which it follows while the page scrolls or the dialog's size changes. */
+    this.placeQr = () => {
+      const dialog = this.renderRoot.querySelector("dialog.qr");
+      const card = this.renderRoot.querySelector("ha-card");
+      if (dialog && card) {
+        placeDialog(dialog, card);
+      }
+    };
+    this.qrClosed = () => {
+      this.dialogResizes?.disconnect();
+      window.removeEventListener("resize", this.placeQr);
+      window.removeEventListener("scroll", this.placeQr, true);
+      this.qr = void 0;
+    };
     new ScrollFade(
       this,
       () => this.renderRoot.querySelectorAll(".list"),
@@ -4118,6 +4217,7 @@ var PackageTrackerCard = class extends i4 {
     this.resizes?.disconnect();
     this.observing = false;
     cancelAnimationFrame(this.frame ?? 0);
+    this.closeQr();
   }
   /**
    * Measured after every render and every change in the card's size, on the next frame and once however often it is
@@ -4355,6 +4455,7 @@ var PackageTrackerCard = class extends i4 {
     }
     const held = heightStyle(this.config, this.layout) !== "";
     const classes = [
+      "look-dims",
       held ? "held" : "follows",
       this.narrow && "narrow",
       this.config.wrap_text && !held && "wrap",
@@ -4404,7 +4505,7 @@ var PackageTrackerCard = class extends i4 {
   }
   updated(changed) {
     if (changed.has("qr") && this.qr) {
-      this.renderRoot.querySelector("dialog.qr")?.showModal();
+      this.openQr();
     }
     if (!this.isConnected) {
       return;
@@ -4896,15 +4997,26 @@ var PackageTrackerCard = class extends i4 {
     event.stopPropagation();
     this.qr = item;
   }
+  openQr() {
+    const dialog = this.renderRoot.querySelector("dialog.qr");
+    if (!dialog || dialog.open) {
+      return;
+    }
+    dialog.showModal();
+    this.placeQr();
+    this.dialogResizes?.observe(dialog);
+    window.addEventListener("resize", this.placeQr);
+    window.addEventListener("scroll", this.placeQr, true);
+  }
   closeQr() {
     this.renderRoot.querySelector("dialog.qr")?.close();
-    this.qr = void 0;
+    this.qrClosed();
   }
   /**
    * The QR code large enough to scan off the screen, with the code under it for a counter that types it in, or the code
    * alone for a package without one, which only the layouts without a code of their own open. The compartment is the
    * door the code opens, or without a code the counter's shelf.
-   * A modal dialog of the card's own, in the browser's top layer, so no card or view around it can clip it.
+   * A modal dialog over the card, in the browser's top layer, so no card or view around it can clip it.
    * Esc, the close button and a click outside it close it.
    */
   qrDialog() {
@@ -4918,9 +5030,9 @@ var PackageTrackerCard = class extends i4 {
     const deadline = AT_PICKUP_POINT.includes(item.status) ? item.pickup_deadline : void 0;
     return b2`
             <dialog
-                class="qr"
+                class="look-dialog qr"
                 aria-labelledby="qr-title"
-                @close=${() => this.qr = void 0}
+                @close=${this.qrClosed}
                 @click=${(event) => event.target === event.currentTarget && this.closeQr()}
             >
                 <div class="qr-content">
@@ -5022,6 +5134,7 @@ var PackageTrackerCard = class extends i4 {
       lookHeader,
       lookLine,
       lookScroll,
+      lookDialog,
       fadeStyles,
       layoutStyles,
       i`
@@ -5491,23 +5604,15 @@ var PackageTrackerCard = class extends i4 {
                     }
                 }
 
+                /* As high as its content, not the shared 480 px at most, so the code is whole on the screen to be scanned. */
                 dialog.qr {
-                    box-sizing: border-box;
-                    width: min(384px, calc(100vw - 32px));
-                    max-height: calc(100vh - 32px);
+                    max-height: calc(100vh - 16px);
                     padding: 0;
-                    border: 0;
-                    border-radius: var(--ha-dialog-border-radius, 24px);
-                    background: var(--ha-dialog-surface-background, var(--card-background-color, #fff));
-                    color: var(--primary-text-color);
-                    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
-                }
-
-                dialog.qr::backdrop {
-                    background: rgba(0, 0, 0, 0.6);
                 }
 
                 .qr-content {
+                    min-height: 0;
+                    overflow-y: auto;
                     display: flex;
                     flex-direction: column;
                     align-items: center;
