@@ -5034,7 +5034,8 @@ ${trouble.ids.join(", ")}`;
   /**
    * The headline's second line: where and by when to collect the package it names, an exception's carrier and event, who
    * the packages being delivered today come from, or when the next one is expected. With nothing on its way, when the
-   * sensors last checked. A sensor that doesn't answer takes its place, but for a package to collect.
+   * sensors last checked. A sensor that doesn't answer takes its place, but for a package to collect. With none of these
+   * to say there is no line, so the first one centers on the count.
    */
   headlineSub(headline) {
     const sensors = sensorsOf(this.hass, this.config.entity);
@@ -5046,7 +5047,7 @@ ${trouble.ids.join(", ")}`;
     const first = headline.ready[0];
     const checked = sensors.map((sensor) => sensor.checked).filter((time) => !!time).sort().at(-1);
     const text = headline.kind === "ready" ? [this.placeOrName(first), `${this.text("layout.by")} ${this.day(first.pickup_deadline)}`].filter(Boolean).join(" \xB7 ") : headline.kind === "exception" ? [headline.exceptions[0].source, headline.exceptions[0].latest_event].filter(Boolean).join(" \xB7 ") : headline.kind === "today" ? headline.today.map(nameOf).join(", ") : headline.kind === "moving" ? headline.next ? this.text("layout.next").replace("{day}", this.day(whenOf(headline.next))) : "" : checked ? this.checkedText(checked) : "";
-    return b2`<span class="headline-sub name" title=${text || A}>${text || "\xA0"}</span>`;
+    return text ? b2`<span class="headline-sub name" title=${text}>${text}</span>` : A;
   }
   checkedText(checked) {
     const duration = since(checked, this.language());

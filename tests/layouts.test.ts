@@ -203,6 +203,15 @@ describe("the layouts", () => {
         expect(all(element, ".bar")).toHaveLength(3);
     });
 
+    it("overview has a second headline line for packages on their way only when one has a date", async () => {
+        const undated = await card([shipment({ status: 1 })], { layout: "overview" });
+        expect(undated.shadowRoot?.querySelector(".headline-what")).not.toBeNull();
+        expect(undated.shadowRoot?.querySelector(".headline-sub")).toBeNull();
+
+        const dated = await card([shipment({ status: 1, estimated_delivery: "2026-12-09" })], { layout: "overview" });
+        expect(dated.shadowRoot?.querySelector(".headline-sub")).not.toBeNull();
+    });
+
     it("overview leaves the codes out when the card hides them", async () => {
         const element = await card([READY, SOONER], { layout: "overview" });
         expect(all(element, ".collect")).toHaveLength(0);
