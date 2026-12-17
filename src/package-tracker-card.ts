@@ -1548,15 +1548,20 @@ export class PackageTrackerCard extends LitElement {
                     overflow: hidden;
                     padding: 16px;
                     container-type: inline-size;
-                    /* How far a row reaches past its text. Its hover stops 2 px short of that. */
+                    /* How far a row reaches past its text. Its hover reaches 4 px. */
                     --pt-tint: 6px;
                 }
 
-                /* Under 400 px the card's padding is 12 px. The scrollbar is in its middle, which leaves a row 4 px past its text. */
+                /* Under 400 px the card's padding is 12 px, which leaves a row 5 px past its text before the scrollbar. */
                 ha-card.narrow {
                     padding: 12px;
                     --look-pad: 12px;
-                    --pt-tint: 4px;
+                    --pt-tint: 5px;
+                }
+
+                /* The scrollbar is 1 px out of the padding's middle, so a row's hover has its 4 px and stays off the bar. */
+                .narrow .list {
+                    --look-before-bar: var(--pt-tint);
                 }
 
                 /* Without a title the counts keep to the right of the row. */
@@ -1687,13 +1692,13 @@ export class PackageTrackerCard extends LitElement {
                 }
 
                 /*
-                 * What lights on hover is drawn inside the row. It reaches 4 px past the text at its start, and at its end
-                 * stops 2 px short of the row, so it stays off the scrollbar. It is 2 px off the rules above and under it.
+                 * What lights on hover is drawn inside the row and reaches 4 px past what the row holds at both ends, which
+                 * keeps it off the scrollbar. It is 2 px off the rules above and under it.
                  */
                 .pkg::after {
                     content: "";
                     position: absolute;
-                    inset: 3px 2px 2px calc(var(--pt-tint) - 4px);
+                    inset: 3px calc(var(--pt-tint) - 4px) 2px;
                     z-index: -1;
                     border-radius: 8px;
                 }
@@ -1720,6 +1725,12 @@ export class PackageTrackerCard extends LitElement {
                     --mdc-icon-size: 20px;
                     display: flex;
                     flex: none;
+                }
+
+                /* An icon's drawing starts about 3 px inside its box, so the column of icons stands that much further out. */
+                .pkg .state,
+                .line > ha-icon {
+                    margin-inline-start: -3px;
                 }
 
                 /* The number keeps to one line, cut short with its whole text as its tooltip, with its arrow and the service's
@@ -1785,7 +1796,7 @@ export class PackageTrackerCard extends LitElement {
                     align-items: center;
                     gap: 8px;
                     min-height: 18px;
-                    padding-inline-start: 28px;
+                    padding-inline-start: 25px;
                 }
 
                 /* Six segments that fill what the status and its time leave, or on a narrow card six dots. */
