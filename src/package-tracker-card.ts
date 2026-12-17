@@ -973,9 +973,10 @@ export class PackageTrackerCard extends LitElement {
     /**
      * The headline's second line: where and by when to collect the package it names, an exception's carrier and event, who
      * the packages being delivered today come from, or when the next one is expected. With nothing on its way, when the
-     * sensors last checked. A sensor that doesn't answer takes its place, but for a package to collect.
+     * sensors last checked. A sensor that doesn't answer takes its place, but for a package to collect. With none of these
+     * to say there is no line, so the first one centers on the count.
      */
-    private headlineSub(headline: Headline): TemplateResult {
+    private headlineSub(headline: Headline): TemplateResult | typeof nothing {
         const sensors = sensorsOf(this.hass!, this.config!.entity);
         const down = sensors.filter((sensor) => !sensor.available);
         if (down.length && headline.kind !== "ready") {
@@ -1002,7 +1003,7 @@ export class PackageTrackerCard extends LitElement {
                       : checked
                         ? this.checkedText(checked)
                         : "";
-        return html`<span class="headline-sub name" title=${text || nothing}>${text || " "}</span>`;
+        return text ? html`<span class="headline-sub name" title=${text}>${text}</span>` : nothing;
     }
 
     private checkedText(checked: string): string {
