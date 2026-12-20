@@ -69,6 +69,7 @@ import {
     withinLimits,
     whenOf,
     withStatuses,
+    zoneDay,
 } from "./packages";
 import type { DateStyle, Headline, HeadlineKind, Trouble } from "./packages";
 import { qrPath } from "./qr";
@@ -298,11 +299,15 @@ export class PackageTrackerCard extends LitElement {
         if (this.hasUpdated) {
             this.requestUpdate();
         }
-        // Every layout but full says how long ago or which day in words, and full does so in its sensors' pills.
+        // Every layout but full says how long ago or which day in words, and full does so in its sensors' pills. Full's
+        // dates change only with the day, as today's are the time alone.
+        let day = zoneDay(Date.now(), this.dateStyle().timeZone);
         this.clock = setInterval(() => {
-            if (this.layoutOf() !== "full" || this.renderRoot.querySelector(".sensors")) {
+            const today = zoneDay(Date.now(), this.dateStyle().timeZone);
+            if (this.layoutOf() !== "full" || today !== day || this.renderRoot.querySelector(".sensors")) {
                 this.requestUpdate();
             }
+            day = today;
         }, 60_000);
         // A font that arrives after the card has measured changes its texts' widths but not the card's.
         void document.fonts?.ready.then(() => this.measureSoon());
@@ -1519,7 +1524,9 @@ export class PackageTrackerCard extends LitElement {
                   : format === "system"
                     ? formatter(Intl.DateTimeFormat, undefined, { hour: "numeric" }).resolvedOptions().hour12
                     : undefined;
-        return { language: this.language(), hour12 };
+        // "server" is Home Assistant's own time zone, anything else the browser's.
+        const timeZone = this.hass?.locale?.time_zone === "server" ? this.hass.config?.time_zone : undefined;
+        return { language: this.language(), hour12, timeZone };
     }
 
     private language(): string {

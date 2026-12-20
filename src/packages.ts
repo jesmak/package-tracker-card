@@ -300,29 +300,48 @@ export function iconFor(status: number): string {
     return ICONS[status] ?? UNKNOWN_ICON;
 }
 
-/** How a date is written: in the viewer's language, and with a 12- or 24-hour clock when Home Assistant is set to one. */
+/**
+ * How a date is written: in the viewer's language, with a 12- or 24-hour clock when Home Assistant is set to one, and in
+ * the time zone of the user's profile, the browser's when undefined.
+ */
 export interface DateStyle {
     language: string;
     hour12?: boolean;
+    timeZone?: string;
 }
 
+type Moment = { at: Date; timed: boolean };
+
 /**
- * A moment from the data, in the viewer's own time. A date without a time is a day, not midnight in UTC, so it is kept as
- * that day.
+ * A moment from the data. A date without a time is a day rather than a moment, so it is kept as midnight in UTC and
+ * written in UTC, which gives that day in every time zone.
  */
-function momentOf(date: string | null | undefined): { at: Date; timed: boolean } | undefined {
+function momentOf(date: string | null | undefined): Moment | undefined {
     if (date && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
         const [year, month, day] = date.split("-").map(Number);
-        const at = new Date(year, month - 1, day);
+        const at = new Date(Date.UTC(year, month - 1, day));
         // Date takes 2026-02-30 too, so the day has to come back as it went in.
-        return at.getMonth() === month - 1 && at.getDate() === day ? { at, timed: false } : undefined;
+        return at.getUTCMonth() === month - 1 && at.getUTCDate() === day ? { at, timed: false } : undefined;
     }
     const at = date ? new Date(date) : null;
     return at && !Number.isNaN(at.getTime()) ? { at, timed: true } : undefined;
 }
 
+const zoneOf = (moment: Moment, style: DateStyle) => (moment.timed ? style.timeZone : "UTC");
+
+/** The day a moment falls on in a time zone, as days since 1970, for counting days between. */
+export function zoneDay(time: number, timeZone?: string): number {
+    const options = { timeZone, year: "numeric", month: "2-digit", day: "2-digit" } as const;
+    const parts = formatter(Intl.DateTimeFormat, "en-CA", options).formatToParts(time);
+    const part = (type: string) => Number(parts.find((p) => p.type === type)?.value);
+    return Date.UTC(part("year"), part("month") - 1, part("day")) / 86_400_000;
+}
+
+const dayOf = (moment: Moment, style: DateStyle) => zoneDay(moment.at.getTime(), zoneOf(moment, style));
+
 function clock(at: Date, style: DateStyle): string {
-    return formatter(Intl.DateTimeFormat, style.language, { hour: "numeric", minute: "2-digit", hour12: style.hour12 }).format(at);
+    const options = { hour: "numeric", minute: "2-digit", hour12: style.hour12, timeZone: style.timeZone } as const;
+    return formatter(Intl.DateTimeFormat, style.language, options).format(at);
 }
 
 /**
@@ -335,7 +354,8 @@ export function formatDateTime(date: string | null | undefined, style: DateStyle
     if (!moment) {
         return "";
     }
-    const day = formatter(Intl.DateTimeFormat, style.language, { day: "numeric", month: "numeric", year: "numeric" }).format(moment.at);
+    const options = { day: "numeric", month: "numeric", year: "numeric", timeZone: zoneOf(moment, style) } as const;
+    const day = formatter(Intl.DateTimeFormat, style.language, options).format(moment.at);
     return moment.timed ? `${day} ${clock(moment.at, style)}` : day;
 }
 
@@ -353,10 +373,11 @@ export function formatShort(date: string | null | undefined, style: DateStyle, n
     if (!moment) {
         return "";
     }
-    if (moment.timed && moment.at.toDateString() === new Date(now).toDateString()) {
+    if (moment.timed && dayOf(moment, style) === zoneDay(now, style.timeZone)) {
         return clock(moment.at, style);
     }
-    return formatter(Intl.DateTimeFormat, style.language, { day: "numeric", month: "numeric" }).format(moment.at);
+    const options = { day: "numeric", month: "numeric", timeZone: zoneOf(moment, style) } as const;
+    return formatter(Intl.DateTimeFormat, style.language, options).format(moment.at);
 }
 
 /**
@@ -365,7 +386,7 @@ export function formatShort(date: string | null | undefined, style: DateStyle, n
  */
 export function formatShortDay(date: string | null | undefined, style: DateStyle, now: number = Date.now()): string {
     const moment = momentOf(date);
-    if (moment && !moment.timed && moment.at.toDateString() === new Date(now).toDateString()) {
+    if (moment && !moment.timed && dayOf(moment, style) === zoneDay(now, style.timeZone)) {
         return formatter(Intl.RelativeTimeFormat, style.language, { numeric: "auto" }).format(0, "day");
     }
     return formatShort(date, style, now);
@@ -408,13 +429,12 @@ export function formatDay(date: string | null | undefined, style: DateStyle, now
     if (!moment) {
         return "";
     }
-    const midnight = (at: Date) => new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime();
-    // Rounded, as a day with a change of clock is an hour shorter or longer.
-    const days = Math.round((midnight(moment.at) - midnight(new Date(now))) / 86_400_000);
+    const days = dayOf(moment, style) - zoneDay(now, style.timeZone);
     if (Math.abs(days) <= 1) {
         return formatter(Intl.RelativeTimeFormat, style.language, { numeric: "auto" }).format(days, "day");
     }
-    return formatter(Intl.DateTimeFormat, style.language, { weekday: "short", day: "numeric", month: "numeric" }).format(moment.at);
+    const options = { weekday: "short", day: "numeric", month: "numeric", timeZone: zoneOf(moment, style) } as const;
+    return formatter(Intl.DateTimeFormat, style.language, options).format(moment.at);
 }
 
 /** What names a package where its number would be too long: who sent it, or who a sent one goes to, else its carrier. */

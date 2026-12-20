@@ -4,6 +4,7 @@ import {
     ago,
     entities,
     formatDateTime,
+    formatDay,
     formatShort,
     iconFor,
     isOutgoing,
@@ -211,6 +212,17 @@ describe("formatShort", () => {
         expect(formatShort(yesterday, fi, now)).toBe("15.9.");
         expect(formatShort(yesterday, { language: "en" }, now)).toBe("9/15");
         expect(formatShort("2026-09-16", fi, now)).toBe("16.9.");
+    });
+
+    it("counts the day and writes the time in the profile's time zone, and a day alone as that day everywhere", () => {
+        const evening = Date.parse("2026-09-16T20:00:00Z");
+        const tokyo = { language: "fi", timeZone: "Asia/Tokyo" };
+        expect(formatShort("2026-09-16T19:30:00Z", tokyo, evening)).toBe("4.30");
+        expect(formatShort("2026-09-16T14:30:00Z", tokyo, evening)).toBe("16.9.");
+        expect(formatShort("2026-09-16", { language: "fi", timeZone: "America/Los_Angeles" }, evening)).toBe("16.9.");
+        expect(formatDay("2026-09-17", tokyo, evening)).toBe("tänään");
+        expect(formatDay("2026-09-16T14:30:00Z", tokyo, evening)).toBe("eilen");
+        expect(formatDateTime("2026-09-16T19:30:00Z", tokyo)).toBe("17.9.2026 4.30");
     });
 
     it("gives nothing for a missing or broken date", () => {

@@ -433,6 +433,27 @@ describe("when there is nothing to track", () => {
         }
     });
 
+    it("moves today's time to a date at midnight in the profile's time zone, in the full layout too", async () => {
+        vi.useFakeTimers({ now: new Date("2026-09-16T20:58:00Z"), toFake: ["Date", "setInterval", "clearInterval"] });
+        try {
+            const late = { ...WAITING, latest_event_date: "2026-09-16T20:30:00Z" };
+            const state = {
+                ...hass({ [POSTI]: [late] }),
+                locale: { language: "fi", time_zone: "server" as const },
+                config: { time_zone: "Europe/Helsinki" },
+            };
+            const element = await card(state, { entity: POSTI }, "full");
+            const short = () => shadow(element).querySelector(".when .short")?.textContent;
+            expect(shadow(element).querySelector(".sensors")).toBeNull();
+            expect(short()).toBe("23.30");
+            vi.advanceTimersByTime(120_000);
+            await element.updateComplete;
+            expect(short()).toBe("16.9.");
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
     it("names the sensors in Home Assistant's language", async () => {
         vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
         try {

@@ -2563,21 +2563,31 @@ function iconFor(status) {
 function momentOf(date) {
   if (date && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
     const [year, month, day] = date.split("-").map(Number);
-    const at2 = new Date(year, month - 1, day);
-    return at2.getMonth() === month - 1 && at2.getDate() === day ? { at: at2, timed: false } : void 0;
+    const at2 = new Date(Date.UTC(year, month - 1, day));
+    return at2.getUTCMonth() === month - 1 && at2.getUTCDate() === day ? { at: at2, timed: false } : void 0;
   }
   const at = date ? new Date(date) : null;
   return at && !Number.isNaN(at.getTime()) ? { at, timed: true } : void 0;
 }
+var zoneOf = (moment2, style) => moment2.timed ? style.timeZone : "UTC";
+function zoneDay(time, timeZone) {
+  const options = { timeZone, year: "numeric", month: "2-digit", day: "2-digit" };
+  const parts = formatter(Intl.DateTimeFormat, "en-CA", options).formatToParts(time);
+  const part = (type) => Number(parts.find((p4) => p4.type === type)?.value);
+  return Date.UTC(part("year"), part("month") - 1, part("day")) / 864e5;
+}
+var dayOf = (moment2, style) => zoneDay(moment2.at.getTime(), zoneOf(moment2, style));
 function clock(at, style) {
-  return formatter(Intl.DateTimeFormat, style.language, { hour: "numeric", minute: "2-digit", hour12: style.hour12 }).format(at);
+  const options = { hour: "numeric", minute: "2-digit", hour12: style.hour12, timeZone: style.timeZone };
+  return formatter(Intl.DateTimeFormat, style.language, options).format(at);
 }
 function formatDateTime(date, style) {
   const moment2 = momentOf(date);
   if (!moment2) {
     return "";
   }
-  const day = formatter(Intl.DateTimeFormat, style.language, { day: "numeric", month: "numeric", year: "numeric" }).format(moment2.at);
+  const options = { day: "numeric", month: "numeric", year: "numeric", timeZone: zoneOf(moment2, style) };
+  const day = formatter(Intl.DateTimeFormat, style.language, options).format(moment2.at);
   return moment2.timed ? `${day} ${clock(moment2.at, style)}` : day;
 }
 function stepsOf(status) {
@@ -2588,14 +2598,15 @@ function formatShort(date, style, now = Date.now()) {
   if (!moment2) {
     return "";
   }
-  if (moment2.timed && moment2.at.toDateString() === new Date(now).toDateString()) {
+  if (moment2.timed && dayOf(moment2, style) === zoneDay(now, style.timeZone)) {
     return clock(moment2.at, style);
   }
-  return formatter(Intl.DateTimeFormat, style.language, { day: "numeric", month: "numeric" }).format(moment2.at);
+  const options = { day: "numeric", month: "numeric", timeZone: zoneOf(moment2, style) };
+  return formatter(Intl.DateTimeFormat, style.language, options).format(moment2.at);
 }
 function formatShortDay(date, style, now = Date.now()) {
   const moment2 = momentOf(date);
-  if (moment2 && !moment2.timed && moment2.at.toDateString() === new Date(now).toDateString()) {
+  if (moment2 && !moment2.timed && dayOf(moment2, style) === zoneDay(now, style.timeZone)) {
     return formatter(Intl.RelativeTimeFormat, style.language, { numeric: "auto" }).format(0, "day");
   }
   return formatShort(date, style, now);
@@ -2625,12 +2636,12 @@ function formatDay(date, style, now = Date.now()) {
   if (!moment2) {
     return "";
   }
-  const midnight = (at) => new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime();
-  const days = Math.round((midnight(moment2.at) - midnight(new Date(now))) / 864e5);
+  const days = dayOf(moment2, style) - zoneDay(now, style.timeZone);
   if (Math.abs(days) <= 1) {
     return formatter(Intl.RelativeTimeFormat, style.language, { numeric: "auto" }).format(days, "day");
   }
-  return formatter(Intl.DateTimeFormat, style.language, { weekday: "short", day: "numeric", month: "numeric" }).format(moment2.at);
+  const options = { weekday: "short", day: "numeric", month: "numeric", timeZone: zoneOf(moment2, style) };
+  return formatter(Intl.DateTimeFormat, style.language, options).format(moment2.at);
 }
 function nameOf(item) {
   return (isOutgoing(item) ? item.recipient : item.origin) || item.origin_city || item.source || item.shipment_number;
@@ -4459,10 +4470,13 @@ var PackageTrackerCard = class extends i4 {
     if (this.hasUpdated) {
       this.requestUpdate();
     }
+    let day = zoneDay(Date.now(), this.dateStyle().timeZone);
     this.clock = setInterval(() => {
-      if (this.layoutOf() !== "full" || this.renderRoot.querySelector(".sensors")) {
+      const today = zoneDay(Date.now(), this.dateStyle().timeZone);
+      if (this.layoutOf() !== "full" || today !== day || this.renderRoot.querySelector(".sensors")) {
         this.requestUpdate();
       }
+      day = today;
     }, 6e4);
     void document.fonts?.ready.then(() => this.measureSoon());
   }
@@ -5443,7 +5457,8 @@ ${trouble.ids.join(", ")}`;
   dateStyle() {
     const format = this.hass?.locale?.time_format;
     const hour12 = format === "12" ? true : format === "24" ? false : format === "system" ? formatter(Intl.DateTimeFormat, void 0, { hour: "numeric" }).resolvedOptions().hour12 : void 0;
-    return { language: this.language(), hour12 };
+    const timeZone = this.hass?.locale?.time_zone === "server" ? this.hass.config?.time_zone : void 0;
+    return { language: this.language(), hour12, timeZone };
   }
   language() {
     return this.hass?.locale?.language ?? this.hass?.language ?? browserLanguage();
