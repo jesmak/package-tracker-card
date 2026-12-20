@@ -189,8 +189,8 @@ room, such as a dashboard looked at from a distance, and follow `direction`, `st
 does. Each of them leaves out of its editor the options it doesn't use, and those left in the YAML are not read.
 
 <p>
-<img src="https://raw.githubusercontent.com/jesmak/package-tracker-card/main/docs/images/overview-light.png#gh-light-mode-only" width="410" alt="The overview layout, two packages ready for pickup counted large with each one's pickup point, last day and code under it, and the other packages as bars in two columns">
-<img src="https://raw.githubusercontent.com/jesmak/package-tracker-card/main/docs/images/overview-dark.png#gh-dark-mode-only" width="410" alt="The overview layout, two packages ready for pickup counted large with each one's pickup point, last day and code under it, and the other packages as bars in two columns">
+<img src="https://raw.githubusercontent.com/jesmak/package-tracker-card/main/docs/images/overview-light.png#gh-light-mode-only" width="410" alt="The overview layout, two packages ready for pickup counted large with each one's pickup point, last day and code under it, and the packages as bars in two columns">
+<img src="https://raw.githubusercontent.com/jesmak/package-tracker-card/main/docs/images/overview-dark.png#gh-dark-mode-only" width="410" alt="The overview layout, two packages ready for pickup counted large with each one's pickup point, last day and code under it, and the packages as bars in two columns">
 </p>
 
 **`overview`** says the most pressing thing large: how many packages are ready for pickup, else exceptions, else
